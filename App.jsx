@@ -117,13 +117,15 @@ function App() {
     }));
   }, []);
 
-  const handleVisualize = useCallback(() => {
+  const handleVisualize = useCallback((imageUrl, pieces) => {
+    // imageUrl is the real try-on result from FittingRoom
+    const worn = pieces || activeOutfit;
     const newGen = {
       id: 'gen-' + Date.now(),
       timestamp: new Date().toISOString(),
-      imageUrl: 'https://picsum.photos/seed/gen' + Date.now() + '/600/800',
-      items: activeOutfit.map(i => i.id),
-      label: 'My Look',
+      imageUrl,
+      items: worn.map(i => i.id),
+      label: worn.length === 1 ? worn[0].name : 'Look with ' + worn.length + ' pieces',
     };
     setGenerations(prev => [newGen, ...prev]);
   }, [activeOutfit]);

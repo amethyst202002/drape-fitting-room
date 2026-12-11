@@ -3,6 +3,36 @@
 
 
 
+// Reads a photo and shrinks it (longest side 1280px, JPEG on white) so it loads fast
+// and stays small enough to send to the try-on service. Falls back to the original file.
+function shrinkImage(file, maxSide) {
+  const limit = maxSide || 1280;
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = (evt) => {
+      const original = evt.target.result;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, limit / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.88));
+        } catch (e) { resolve(original); }
+      };
+      img.onerror = () => resolve(original);
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 // Categories offered when importing a product link
 const IMPORT_CATEGORIES = [
   { value:'top',       label:'Top' },
@@ -121,21 +151,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     // Read the photo so the closet card shows the real picture
-    const reader = new FileReader();
-    reader.onload = (evt) => onUploadOwn({ file, dataUrl: evt.target.result });
-    reader.readAsDataURL(file);
+    shrinkImage(file).then(dataUrl => { if (dataUrl) onUploadOwn({ file, dataUrl }); });
     e.target.value = '';
   };
 
   const handleScreenshotChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const dataUrl = evt.target.result;
-      onImportScreenshot({ file, dataUrl });
-    };
-    reader.readAsDataURL(file);
+    shrinkImage(file).then(dataUrl => { if (dataUrl) onImportScreenshot({ file, dataUrl }); });
     // reset input so same file can be re-selected
     e.target.value = '';
   };
@@ -243,6 +266,27 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
       <div style={{ padding:'0 16px 10px', fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.1em', fontWeight:500 }}>
         {filteredRack.length} {activeFilter === 'All' ? 'Pieces' : activeFilter}
       </div>
+
+      {/* Empty state */}
+      {filteredRack.length === 0 && (
+        <div style={{ margin:'8px 16px 0', padding:'32px 20px', textAlign:'center', background:'var(--color-surface)', borderRadius:'var(--radius-md)', border:'1px dashed var(--color-border)' }}>
+          <div style={{ fontSize:'2.2rem', marginBottom:'10px' }}>🧺</div>
+          <div style={{ fontFamily:'var(--font-display)', fontSize:'1.4rem', marginBottom:'6px' }}>
+            {rack.length === 0 ? 'Your rack is empty' : 'Nothing here yet'}
+          </div>
+          <div style={{ fontSize:'0.85rem', color:'var(--color-text-muted)', lineHeight:1.5, marginBottom:'18px' }}>
+            {rack.length === 0
+              ? 'Paste a link from any shop, or upload photos of clothes you already own.'
+              : 'No pieces in this category. Add one, or pick another tab.'}
+          </div>
+          <button style={s.sageBtnFull} onClick={() => { setShowImportModal(true); setImportStep(0); }}>
+            + Import from URL
+          </button>
+          <button style={s.outlineBtn} onClick={() => fileInputRef.current && fileInputRef.current.click()}>
+            + Upload My Own
+          </button>
+        </div>
+      )}
 
       {/* Garment Grid */}
       <div style={s.grid}>

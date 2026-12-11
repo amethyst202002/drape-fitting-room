@@ -10,6 +10,25 @@ const LOADING_MSGS = [
   'Revealing your look...',
 ];
 
+// Order pieces so layers go on in a sensible sequence: bottoms, tops, outer layers, then hijab/accessories
+function orderForLayering(items) {
+  const rank = { bottom:0, top:1, outerwear:2, headwear:3, accessory:4 };
+  return [...items].sort((a, b) => (rank[a.category] ?? 1) - (rank[b.category] ?? 1));
+}
+
+// Turn the styling toggles into instructions for the try-on service
+function tryOnPrompt(item, opts) {
+  if (item.styling_type === 'tuckable') return opts.tucked ? 'tuck in the top' : 'wear the top untucked';
+  if (item.styling_type === 'openable') return opts.open === false ? 'wear the jacket closed' : 'wear the jacket open';
+  if (item.styling_type === 'hijab_style') {
+    const style = opts.drapeStyle || 'Loose Drape';
+    if (style === 'Tight Wrap') return 'wear it as a hijab, wrapped snugly around the head and neck, covering the hair';
+    if (style === 'Turkish Style') return 'wear it as a Turkish-style hijab, covering the hair and neck';
+    return 'wear it as a loosely draped hijab covering the hair and neck';
+  }
+  return '';
+}
+
 function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onShopLook, onBack, onOpenStylist }) {
   const [isFlipped, setIsFlipped]           = useState(false);
   const [isLoading, setIsLoading]           = useState(false);
@@ -22,18 +41,84 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
 
   useEffect(() => () => clearInterval(intervalRef.current), []);
 
-  const handleVisualize = () => {
+  const [notice, setNotice]                 = useState(null);   // message shown over the photo
+  const [progressText, setProgressText]     = useState('');
+  const photoInputRef                       = useRef(null);
+  const cancelledRef                        = useRef(false);
+
+  useEffect(() => () => { cancelledRef.current = true; }, []);
+
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+  // Dress one garment onto the current image via our /api/try-on function, then wait for the result
+  const dressOne = async (modelImage, item) => {
+    const start = await fetch('/api/try-on', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modelImage, productImage: item.imageUrl, prompt: tryOnPrompt(item, stylingOptions[item.id] || {}) }),
+    });
+    const started = await start.json().catch(() => ({}));
+    if (!start.ok) {
+      const err = new Error(started.message || 'Try-on could not start.');
+      err.code = started.error;
+      throw err;
+    }
+    const deadline = Date.now() + 150000;
+    while (Date.now() < deadline) {
+      await wait(2500);
+      if (cancelledRef.current) throw new Error('cancelled');
+      const r = await fetch('/api/try-on?id=' + encodeURIComponent(started.id));
+      const d = await r.json().catch(() => ({}));
+      if (d.status === 'completed' && d.imageUrl) return d.imageUrl;
+      if (d.status === 'failed') throw new Error('The try-on service could not dress "' + item.name + '": ' + (d.error || 'unknown error'));
+    }
+    throw new Error('The try-on service took too long. Please try again.');
+  };
+
+  const handleVisualize = async () => {
     if (isLoading || activeOutfit.length === 0) return;
+    setNotice(null);
+    if (!modelConfig || !modelConfig.imageUrl || modelConfig.isPlaceholder) {
+      setNotice('The sample mannequins are placeholder pictures for now. Tap "Change Model" and upload a full-length photo to try clothes on.');
+      return;
+    }
+    const pieces = orderForLayering(activeOutfit);
     setIsLoading(true);
     setLoadingStep(0);
     setGeneratedImage(null);
-    intervalRef.current = setInterval(() => setLoadingStep(s => s + 1), 1200);
-    setTimeout(() => {
+    intervalRef.current = setInterval(() => setLoadingStep(s => s + 1), 2500);
+    try {
+      let current = modelConfig.imageUrl;
+      for (let k = 0; k < pieces.length; k++) {
+        setProgressText('Piece ' + (k + 1) + ' of ' + pieces.length + ': ' + pieces[k].name);
+        current = await dressOne(current, pieces[k]);
+      }
+      setGeneratedImage(current);
+      onVisualize(current, pieces);
+    } catch (e) {
+      if (e.message !== 'cancelled') {
+        setNotice(e.code === 'not_configured'
+          ? 'Real try-on isn\'t switched on yet. It starts working once a FASHN API key is added in Vercel (see the README).'
+          : e.message);
+      }
+    } finally {
       clearInterval(intervalRef.current);
-      setGeneratedImage('https://picsum.photos/seed/gen' + Date.now() + '/600/800');
       setIsLoading(false);
-      onVisualize();
-    }, 4800);
+      setProgressText('');
+    }
+  };
+
+  const handleModelPhoto = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    shrinkImage(file, 1536).then(dataUrl => {
+      if (!dataUrl) return;
+      onChangeModel({ id:'my-photo-' + Date.now(), label:'My photo', size:'', isHijabi:false, isUserPhoto:true, imageUrl:dataUrl, backImageUrl:null });
+      setGeneratedImage(null);
+      setNotice(null);
+      setShowModelModal(false);
+    });
   };
 
   const formatRelTime = (iso) => {
@@ -45,9 +130,8 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
     return 'just now';
   };
 
-  const bgImage = isFlipped
-    ? (modelConfig && modelConfig.backImageUrl ? modelConfig.backImageUrl : 'https://picsum.photos/seed/mannequin3back/600/900')
-    : (modelConfig && modelConfig.imageUrl ? modelConfig.imageUrl : 'https://picsum.photos/seed/mannequin3/600/900');
+  const frontImage = modelConfig && modelConfig.imageUrl ? modelConfig.imageUrl : '';
+  const bgImage = isFlipped && modelConfig && modelConfig.backImageUrl ? modelConfig.backImageUrl : frontImage;
 
   return (
     <div style={{ display:'flex', flexDirection:'column', height:'100vh', background:'var(--color-bg)', overflow:'hidden', fontFamily:'var(--font-body)' }}>
@@ -60,21 +144,32 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
       </div>
 
       {/* Main Visual Area */}
-      <div style={{ flexShrink:0, height:'340px', margin:'12px 12px 0', position:'relative', borderRadius:'var(--radius-lg)', overflow:'hidden', boxShadow:'var(--shadow-md)', backgroundImage:'url('+bgImage+')', backgroundSize:'cover', backgroundPosition:'center top' }}>
+      <div style={{ flexShrink:0, height:'340px', margin:'12px 12px 0', position:'relative', borderRadius:'var(--radius-lg)', overflow:'hidden', boxShadow:'var(--shadow-md)', backgroundColor:'var(--color-surface-2)', backgroundImage: bgImage ? 'url('+bgImage+')' : 'none', backgroundSize: (modelConfig && modelConfig.isUserPhoto) ? 'contain' : 'cover', backgroundRepeat:'no-repeat', backgroundPosition:'center top' }}>
 
         {/* Generated image overlay */}
         {generatedImage && (
-          <img src={generatedImage} alt="Generated outfit" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover', animation:'fadeIn 0.8s ease', zIndex:1 }} />
+          <img src={generatedImage} alt="Generated outfit" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'contain', background:'var(--color-surface-2)', animation:'fadeIn 0.8s ease', zIndex:1 }} />
+        )}
+
+        {/* Notice (e.g. try-on not switched on, or needs a photo) */}
+        {notice && !isLoading && (
+          <div style={{ position:'absolute', left:'12px', right:'12px', bottom:'12px', background:'rgba(44,40,37,0.9)', color:'white', padding:'12px 14px', borderRadius:'var(--radius-md)', fontSize:'0.82rem', lineHeight:1.45, zIndex:2 }}>
+            {notice}
+            <button onClick={() => setNotice(null)} style={{ marginLeft:'8px', background:'none', border:'none', color:'var(--color-sage-light)', cursor:'pointer', fontSize:'0.8rem', textDecoration:'underline' }}>OK</button>
+          </div>
         )}
 
         {/* Loading overlay */}
         {isLoading && (
           <div style={{ position:'absolute', inset:0, background:'rgba(44,40,37,0.88)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', zIndex:3 }}>
             <div style={{ color:'white', fontFamily:'var(--font-display)', fontSize:'1.3rem', marginBottom:'20px', animation:'pulse 1.5s ease infinite', textAlign:'center', padding:'0 20px' }}>
-              {LOADING_MSGS[Math.min(loadingStep, 3)]}
+              {LOADING_MSGS[loadingStep % LOADING_MSGS.length]}
             </div>
+            {progressText && (
+              <div style={{ color:'rgba(255,255,255,0.75)', fontSize:'0.8rem', marginBottom:'14px', textAlign:'center', padding:'0 20px' }}>{progressText}</div>
+            )}
             <div style={{ width:'200px', height:'4px', background:'rgba(255,255,255,0.2)', borderRadius:'2px' }}>
-              <div style={{ width: (Math.min(loadingStep+1,4)/4*100)+'%', height:'100%', background:'var(--color-sage)', borderRadius:'2px', transition:'width 1.2s ease' }} />
+              <div style={{ width: (Math.min(loadingStep+1,12)/12*100)+'%', height:'100%', background:'var(--color-sage)', borderRadius:'2px', transition:'width 1.2s ease' }} />
             </div>
           </div>
         )}
@@ -184,7 +279,10 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
             <div style={{ fontSize:'0.6rem', color:'var(--color-text-muted)', marginTop:'3px' }}>{formatRelTime(gen.timestamp)}</div>
           </div>
         ))}
-        <button onClick={() => setShowCompare(true)}
+        {generations.length === 0 && (
+          <div style={{ fontSize:'0.75rem', color:'var(--color-text-light)', flexShrink:0 }}>Your looks will appear here</div>
+        )}
+        <button onClick={() => generations.length >= 2 ? setShowCompare(true) : setNotice('Make at least two looks to compare them side by side.')}
           style={{ marginLeft:'auto', flexShrink:0, padding:'6px 14px', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', background:'white', color:'var(--color-sage)', fontSize:'0.78rem', cursor:'pointer', whiteSpace:'nowrap' }}>
           ⊞ Compare
         </button>
@@ -199,15 +297,16 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
 
             {/* Section A: Upload Photo */}
             <div style={{ marginBottom:'4px', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', color:'var(--color-text-muted)', fontWeight:600 }}>📸 Upload Your Photo</div>
-            <div style={{ position:'relative', border:'2px dashed var(--color-border)', borderRadius:'var(--radius-md)', height:'160px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'var(--color-surface-2)', marginTop:'8px' }}>
+            <input type="file" ref={photoInputRef} accept="image/*" style={{ display:'none' }} onChange={handleModelPhoto} />
+            <div onClick={() => photoInputRef.current && photoInputRef.current.click()} style={{ cursor:'pointer', position:'relative', border:'2px dashed var(--color-border)', borderRadius:'var(--radius-md)', height:'160px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'var(--color-surface-2)', marginTop:'8px' }}>
               <div style={{ fontSize:'2rem', marginBottom:'8px' }}>📷</div>
-              <div style={{ fontSize:'0.9rem', color:'var(--color-text-muted)' }}>Drop photo here or tap to browse</div>
+              <div style={{ fontSize:'0.9rem', color:'var(--color-text-muted)' }}>Tap to choose a full-length photo</div>
               {/* Corner handles */}
               {[{top:'14px',left:'14px'},{top:'14px',right:'14px'},{bottom:'14px',left:'14px'},{bottom:'14px',right:'14px'}].map((pos,i) => (
                 <div key={i} style={{ position:'absolute', width:'12px', height:'12px', border:'2px solid var(--color-sage)', ...pos }} />
               ))}
             </div>
-            <div style={{ fontSize:'0.75rem', color:'var(--color-text-muted)', fontStyle:'italic', marginTop:'8px', marginBottom:'20px' }}>🔒 Head is auto-cropped for privacy</div>
+            <div style={{ fontSize:'0.75rem', color:'var(--color-text-muted)', fontStyle:'italic', marginTop:'8px', marginBottom:'20px' }}>🔒 Your photo stays in this browser until you press Visualize Fit. Then it goes to the try-on service to make your look.</div>
 
             <div style={{ height:'1px', background:'var(--color-border)', margin:'20px 0' }} />
 

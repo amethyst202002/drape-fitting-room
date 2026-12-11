@@ -4,37 +4,21 @@ const { useState, useEffect, useRef, useCallback, useMemo } = React;
 // mockData.js — Global mock state for DRAPE Virtual Fitting Room
 // No import/export — loaded as global script via Babel CDN
 
-const MOCK_RACK = [
-  { id:'item-1', name:'Relaxed Linen Shirt', brand:'Massimo Dutti', price:'$89', category:'top', styling_type:'tuckable', owned:false, imageUrl:'https://picsum.photos/seed/garment1/400/500', sourceUrl:'https://www.massimodutti.com/product/linen-shirt' },
-  { id:'item-2', name:'Silk Draped Blouse', brand:'Reiss', price:'$145', category:'top', styling_type:null, owned:false, imageUrl:'https://picsum.photos/seed/garment2/400/500', sourceUrl:'https://www.reiss.com/product/silk-blouse' },
-  { id:'item-3', name:'Cotton Oversized Tee', brand:'COS', price:'$45', category:'top', styling_type:null, owned:false, imageUrl:'https://picsum.photos/seed/garment3/400/500', sourceUrl:'https://www.cos.com/product/tee' },
-  { id:'item-4', name:'Wide-Leg Palazzo Trousers', brand:'Zara', price:'$69', category:'bottom', styling_type:null, owned:false, imageUrl:'https://picsum.photos/seed/garment4/400/500', sourceUrl:'https://www.zara.com/product/palazzo' },
-  { id:'item-5', name:'Maxi Pleated Skirt', brand:'Mango', price:'$79', category:'bottom', styling_type:null, owned:false, imageUrl:'https://picsum.photos/seed/garment5/400/500', sourceUrl:'https://www.mango.com/product/maxi-skirt' },
-  { id:'item-6', name:'Ankle-Length Linen Trousers', brand:'H&M', price:'$39', category:'bottom', styling_type:null, owned:false, imageUrl:'https://picsum.photos/seed/garment6/400/500', sourceUrl:'https://www.hm.com/product/linen-trousers' },
-  { id:'item-7', name:'Structured Blazer', brand:'ASOS', price:'$95', category:'outerwear', styling_type:'openable', owned:false, imageUrl:'https://picsum.photos/seed/garment7/400/500', sourceUrl:'https://www.asos.com/product/blazer' },
-  { id:'item-8', name:'Wool Longline Coat', brand:'Net-a-Porter', price:'$320', category:'outerwear', styling_type:'openable', owned:false, imageUrl:'https://picsum.photos/seed/garment8/400/500', sourceUrl:'https://www.net-a-porter.com/product/coat' },
-  { id:'item-9', name:'Jersey Instant Hijab', brand:'Modanisa', price:'$22', category:'headwear', styling_type:'hijab_style', owned:false, imageUrl:'https://picsum.photos/seed/garment9/400/500', sourceUrl:'https://www.modanisa.com/product/instant-hijab' },
-  { id:'item-10', name:'Chiffon Wrap Scarf', brand:'Modanisa', price:'$35', category:'headwear', styling_type:'hijab_style', owned:false, imageUrl:'https://picsum.photos/seed/garment10/400/500', sourceUrl:'https://www.modanisa.com/product/chiffon-scarf' },
-  { id:'item-11', name:'Gold Chain Belt', brand:'Zara', price:'$29', category:'accessory', styling_type:null, owned:false, imageUrl:'https://picsum.photos/seed/garment11/400/500', sourceUrl:'https://www.zara.com/product/chain-belt' },
-  { id:'item-12', name:'Leather Tote Bag', brand:'Reiss', price:'$220', category:'accessory', styling_type:null, owned:false, imageUrl:'https://picsum.photos/seed/garment12/400/500', sourceUrl:'https://www.reiss.com/product/leather-tote' },
-];
+// Starts empty: users fill the rack by importing links or screenshots
+const MOCK_RACK = [];
 
-const MOCK_CLOSET = [
-  { id:'closet-1', name:'My Favourite Denim Jacket', brand:'Levi\'s', price:'$0', category:'outerwear', styling_type:'openable', owned:true, imageUrl:'https://picsum.photos/seed/closet1/400/500', sourceUrl:'' },
-  { id:'closet-2', name:'Cream Knit Cardigan', brand:'Own', price:'$0', category:'outerwear', styling_type:'openable', owned:true, imageUrl:'https://picsum.photos/seed/closet2/400/500', sourceUrl:'' },
-  { id:'closet-3', name:'Black Midi Dress', brand:'ASOS', price:'$0', category:'top', styling_type:null, owned:true, imageUrl:'https://picsum.photos/seed/closet3/400/500', sourceUrl:'' },
-  { id:'closet-4', name:'White Cotton Blouse', brand:'Zara', price:'$0', category:'top', styling_type:'tuckable', owned:true, imageUrl:'https://picsum.photos/seed/closet4/400/500', sourceUrl:'' },
-  { id:'closet-5', name:'Navy Wide Pants', brand:'Massimo Dutti', price:'$0', category:'bottom', styling_type:null, owned:true, imageUrl:'https://picsum.photos/seed/closet5/400/500', sourceUrl:'' },
-  { id:'closet-6', name:'Printed Prayer Hijab', brand:'Own', price:'$0', category:'headwear', styling_type:'hijab_style', owned:true, imageUrl:'https://picsum.photos/seed/closet6/400/500', sourceUrl:'' },
-];
+// Starts empty: users add their own clothes with Upload My Own
+const MOCK_CLOSET = [];
 
+// NOTE: these mannequin pictures are random placeholder photos, not real mannequins yet.
+// Real try-on needs a real person or mannequin photo, so Visualize asks for an uploaded photo.
 const MOCK_MANNEQUINS = [
-  { id:'man-1', label:'Classic XS', size:'XS', isHijabi:false, imageUrl:'https://picsum.photos/seed/mannequin1/600/900', backImageUrl:'https://picsum.photos/seed/mannequin1back/600/900' },
-  { id:'man-2', label:'Standard S', size:'S', isHijabi:false, imageUrl:'https://picsum.photos/seed/mannequin2/600/900', backImageUrl:'https://picsum.photos/seed/mannequin2back/600/900' },
-  { id:'man-3', label:'Standard M', size:'M', isHijabi:false, imageUrl:'https://picsum.photos/seed/mannequin3/600/900', backImageUrl:'https://picsum.photos/seed/mannequin3back/600/900' },
-  { id:'man-4', label:'Standard XL', size:'XL', isHijabi:false, imageUrl:'https://picsum.photos/seed/mannequin4/600/900', backImageUrl:'https://picsum.photos/seed/mannequin4back/600/900' },
-  { id:'man-5', label:'Hijabi M', size:'M', isHijabi:true, imageUrl:'https://picsum.photos/seed/mannequin5/600/900', backImageUrl:'https://picsum.photos/seed/mannequin5back/600/900' },
-  { id:'man-6', label:'Hijabi L', size:'L', isHijabi:true, imageUrl:'https://picsum.photos/seed/mannequin6/600/900', backImageUrl:'https://picsum.photos/seed/mannequin6back/600/900' },
+  { id:'man-1', label:'Classic XS', size:'XS', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin1/600/900', backImageUrl:'https://picsum.photos/seed/mannequin1back/600/900' },
+  { id:'man-2', label:'Standard S', size:'S', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin2/600/900', backImageUrl:'https://picsum.photos/seed/mannequin2back/600/900' },
+  { id:'man-3', label:'Standard M', size:'M', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin3/600/900', backImageUrl:'https://picsum.photos/seed/mannequin3back/600/900' },
+  { id:'man-4', label:'Standard XL', size:'XL', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin4/600/900', backImageUrl:'https://picsum.photos/seed/mannequin4back/600/900' },
+  { id:'man-5', label:'Hijabi M', size:'M', isHijabi:true, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin5/600/900', backImageUrl:'https://picsum.photos/seed/mannequin5back/600/900' },
+  { id:'man-6', label:'Hijabi L', size:'L', isHijabi:true, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin6/600/900', backImageUrl:'https://picsum.photos/seed/mannequin6back/600/900' },
 ];
 
 const INITIAL_STATE = {
@@ -44,54 +28,82 @@ const INITIAL_STATE = {
   modelConfig: MOCK_MANNEQUINS[2],
 };
 
+// recommendations = categories to pick from the user's own rack (one item each)
 const MOCK_AI_RESPONSES = {
   blazer: {
     text: "This blazer is a powerhouse piece! Here are pieces that complement its structure perfectly.",
-    recommendations: ['item-4', 'item-6'],
+    recommendations: ['bottom', 'top'],
     modesty_params: "Ankle-length hemlines, High necklines \u2265 collarbone, Opaque fabric weight >180gsm",
     hype: "OBSESSED with this blazer combo \u2014 structured elegance is EVERYTHING right now! \uD83D\uDD25",
     honest: "The structured blazer works best with high-waisted wide-leg trousers to balance the volume proportions."
   },
   eid: {
     text: "For Eid, let\u2019s go festive yet refined. These pieces will make you radiant.",
-    recommendations: ['item-9', 'item-2', 'item-5'],
+    recommendations: ['headwear', 'top', 'bottom'],
     modesty_params: "Full coverage required, Celebratory palette, No sheer or clingy fabrics, Loose silhouette",
     hype: "Eid look INCOMING! You are going to be absolutely radiant! \u2728\uD83C\uDF19",
     honest: "These selections balance occasion-appropriate modesty with a refined festive aesthetic."
   },
   neutral: {
     text: "A tonal neutral palette is the foundation of a timeless, versatile wardrobe.",
-    recommendations: ['item-6', 'item-1', 'item-11'],
+    recommendations: ['bottom', 'top', 'accessory'],
     modesty_params: "Muted tones only, Layerable pieces, Versatile loose silhouettes",
     hype: "Neutral queen energy is UNMATCHED! This tonal combo is absolutely chef\u2019s kiss! \uD83E\uDD0C",
     honest: "Neutral tones build a versatile capsule that pairs with almost everything. Classic and always appropriate."
   },
   modest: {
     text: "Here are my top modest fashion picks from your rack \u2014 coverage and style in perfect harmony.",
-    recommendations: ['item-6', 'item-8', 'item-9'],
+    recommendations: ['bottom', 'outerwear', 'headwear'],
     modesty_params: "Head-to-toe coverage, Loose silhouette, Opaque fabrics only, Minimum ankle-length hemlines",
     hype: "Modesty is a WHOLE vibe and these pieces serve it FULLY! \uD83C\uDF3F",
     honest: "These pieces meet comprehensive modest fashion criteria across fit, coverage, length, and fabric opacity."
   },
   default: {
     text: "Here\u2019s a great starting point based on your current rack.",
-    recommendations: ['item-1', 'item-4'],
+    recommendations: ['top', 'bottom'],
     modesty_params: "General modesty filters active",
     hype: "So many amazing options here \u2014 let\u2019s build something truly special! \uD83D\uDCAB",
     honest: "Here is a balanced suggestion that works across most occasions and body types."
   }
 };
 
-const MOCK_GENERATIONS = [
-  { id:'gen-1', timestamp: new Date(Date.now() - 2*24*60*60*1000).toISOString(), imageUrl:'https://picsum.photos/seed/gen1/600/800', items:['item-1','item-4','item-7'], label:'Casual Monday Look' },
-  { id:'gen-2', timestamp: new Date(Date.now() - 86400000).toISOString(), imageUrl:'https://picsum.photos/seed/gen2/600/800', items:['item-2','item-5','item-9'], label:'Eid Celebration Outfit' },
-  { id:'gen-3', timestamp: new Date(Date.now() - 3*60*60*1000).toISOString(), imageUrl:'https://picsum.photos/seed/gen3/600/800', items:['item-3','item-6','item-8'], label:'Editorial Street Style' },
-];
+// Filled with real try-on results during the session
+const MOCK_GENERATIONS = [];
 
 // UniversalRack.jsx — Screen 1: Home / Universal Rack
 // No import/export — global Babel CDN scope
 
 
+
+// Reads a photo and shrinks it (longest side 1280px, JPEG on white) so it loads fast
+// and stays small enough to send to the try-on service. Falls back to the original file.
+function shrinkImage(file, maxSide) {
+  const limit = maxSide || 1280;
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = (evt) => {
+      const original = evt.target.result;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, limit / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.88));
+        } catch (e) { resolve(original); }
+      };
+      img.onerror = () => resolve(original);
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 // Categories offered when importing a product link
 const IMPORT_CATEGORIES = [
@@ -211,21 +223,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     // Read the photo so the closet card shows the real picture
-    const reader = new FileReader();
-    reader.onload = (evt) => onUploadOwn({ file, dataUrl: evt.target.result });
-    reader.readAsDataURL(file);
+    shrinkImage(file).then(dataUrl => { if (dataUrl) onUploadOwn({ file, dataUrl }); });
     e.target.value = '';
   };
 
   const handleScreenshotChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const dataUrl = evt.target.result;
-      onImportScreenshot({ file, dataUrl });
-    };
-    reader.readAsDataURL(file);
+    shrinkImage(file).then(dataUrl => { if (dataUrl) onImportScreenshot({ file, dataUrl }); });
     // reset input so same file can be re-selected
     e.target.value = '';
   };
@@ -333,6 +338,27 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
       <div style={{ padding:'0 16px 10px', fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.1em', fontWeight:500 }}>
         {filteredRack.length} {activeFilter === 'All' ? 'Pieces' : activeFilter}
       </div>
+
+      {/* Empty state */}
+      {filteredRack.length === 0 && (
+        <div style={{ margin:'8px 16px 0', padding:'32px 20px', textAlign:'center', background:'var(--color-surface)', borderRadius:'var(--radius-md)', border:'1px dashed var(--color-border)' }}>
+          <div style={{ fontSize:'2.2rem', marginBottom:'10px' }}>🧺</div>
+          <div style={{ fontFamily:'var(--font-display)', fontSize:'1.4rem', marginBottom:'6px' }}>
+            {rack.length === 0 ? 'Your rack is empty' : 'Nothing here yet'}
+          </div>
+          <div style={{ fontSize:'0.85rem', color:'var(--color-text-muted)', lineHeight:1.5, marginBottom:'18px' }}>
+            {rack.length === 0
+              ? 'Paste a link from any shop, or upload photos of clothes you already own.'
+              : 'No pieces in this category. Add one, or pick another tab.'}
+          </div>
+          <button style={s.sageBtnFull} onClick={() => { setShowImportModal(true); setImportStep(0); }}>
+            + Import from URL
+          </button>
+          <button style={s.outlineBtn} onClick={() => fileInputRef.current && fileInputRef.current.click()}>
+            + Upload My Own
+          </button>
+        </div>
+      )}
 
       {/* Garment Grid */}
       <div style={s.grid}>
@@ -470,6 +496,25 @@ const LOADING_MSGS = [
   'Revealing your look...',
 ];
 
+// Order pieces so layers go on in a sensible sequence: bottoms, tops, outer layers, then hijab/accessories
+function orderForLayering(items) {
+  const rank = { bottom:0, top:1, outerwear:2, headwear:3, accessory:4 };
+  return [...items].sort((a, b) => (rank[a.category] ?? 1) - (rank[b.category] ?? 1));
+}
+
+// Turn the styling toggles into instructions for the try-on service
+function tryOnPrompt(item, opts) {
+  if (item.styling_type === 'tuckable') return opts.tucked ? 'tuck in the top' : 'wear the top untucked';
+  if (item.styling_type === 'openable') return opts.open === false ? 'wear the jacket closed' : 'wear the jacket open';
+  if (item.styling_type === 'hijab_style') {
+    const style = opts.drapeStyle || 'Loose Drape';
+    if (style === 'Tight Wrap') return 'wear it as a hijab, wrapped snugly around the head and neck, covering the hair';
+    if (style === 'Turkish Style') return 'wear it as a Turkish-style hijab, covering the hair and neck';
+    return 'wear it as a loosely draped hijab covering the hair and neck';
+  }
+  return '';
+}
+
 function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onShopLook, onBack, onOpenStylist }) {
   const [isFlipped, setIsFlipped]           = useState(false);
   const [isLoading, setIsLoading]           = useState(false);
@@ -482,18 +527,84 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
 
   useEffect(() => () => clearInterval(intervalRef.current), []);
 
-  const handleVisualize = () => {
+  const [notice, setNotice]                 = useState(null);   // message shown over the photo
+  const [progressText, setProgressText]     = useState('');
+  const photoInputRef                       = useRef(null);
+  const cancelledRef                        = useRef(false);
+
+  useEffect(() => () => { cancelledRef.current = true; }, []);
+
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+  // Dress one garment onto the current image via our /api/try-on function, then wait for the result
+  const dressOne = async (modelImage, item) => {
+    const start = await fetch('/api/try-on', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modelImage, productImage: item.imageUrl, prompt: tryOnPrompt(item, stylingOptions[item.id] || {}) }),
+    });
+    const started = await start.json().catch(() => ({}));
+    if (!start.ok) {
+      const err = new Error(started.message || 'Try-on could not start.');
+      err.code = started.error;
+      throw err;
+    }
+    const deadline = Date.now() + 150000;
+    while (Date.now() < deadline) {
+      await wait(2500);
+      if (cancelledRef.current) throw new Error('cancelled');
+      const r = await fetch('/api/try-on?id=' + encodeURIComponent(started.id));
+      const d = await r.json().catch(() => ({}));
+      if (d.status === 'completed' && d.imageUrl) return d.imageUrl;
+      if (d.status === 'failed') throw new Error('The try-on service could not dress "' + item.name + '": ' + (d.error || 'unknown error'));
+    }
+    throw new Error('The try-on service took too long. Please try again.');
+  };
+
+  const handleVisualize = async () => {
     if (isLoading || activeOutfit.length === 0) return;
+    setNotice(null);
+    if (!modelConfig || !modelConfig.imageUrl || modelConfig.isPlaceholder) {
+      setNotice('The sample mannequins are placeholder pictures for now. Tap "Change Model" and upload a full-length photo to try clothes on.');
+      return;
+    }
+    const pieces = orderForLayering(activeOutfit);
     setIsLoading(true);
     setLoadingStep(0);
     setGeneratedImage(null);
-    intervalRef.current = setInterval(() => setLoadingStep(s => s + 1), 1200);
-    setTimeout(() => {
+    intervalRef.current = setInterval(() => setLoadingStep(s => s + 1), 2500);
+    try {
+      let current = modelConfig.imageUrl;
+      for (let k = 0; k < pieces.length; k++) {
+        setProgressText('Piece ' + (k + 1) + ' of ' + pieces.length + ': ' + pieces[k].name);
+        current = await dressOne(current, pieces[k]);
+      }
+      setGeneratedImage(current);
+      onVisualize(current, pieces);
+    } catch (e) {
+      if (e.message !== 'cancelled') {
+        setNotice(e.code === 'not_configured'
+          ? 'Real try-on isn\'t switched on yet. It starts working once a FASHN API key is added in Vercel (see the README).'
+          : e.message);
+      }
+    } finally {
       clearInterval(intervalRef.current);
-      setGeneratedImage('https://picsum.photos/seed/gen' + Date.now() + '/600/800');
       setIsLoading(false);
-      onVisualize();
-    }, 4800);
+      setProgressText('');
+    }
+  };
+
+  const handleModelPhoto = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    shrinkImage(file, 1536).then(dataUrl => {
+      if (!dataUrl) return;
+      onChangeModel({ id:'my-photo-' + Date.now(), label:'My photo', size:'', isHijabi:false, isUserPhoto:true, imageUrl:dataUrl, backImageUrl:null });
+      setGeneratedImage(null);
+      setNotice(null);
+      setShowModelModal(false);
+    });
   };
 
   const formatRelTime = (iso) => {
@@ -505,9 +616,8 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
     return 'just now';
   };
 
-  const bgImage = isFlipped
-    ? (modelConfig && modelConfig.backImageUrl ? modelConfig.backImageUrl : 'https://picsum.photos/seed/mannequin3back/600/900')
-    : (modelConfig && modelConfig.imageUrl ? modelConfig.imageUrl : 'https://picsum.photos/seed/mannequin3/600/900');
+  const frontImage = modelConfig && modelConfig.imageUrl ? modelConfig.imageUrl : '';
+  const bgImage = isFlipped && modelConfig && modelConfig.backImageUrl ? modelConfig.backImageUrl : frontImage;
 
   return (
     <div style={{ display:'flex', flexDirection:'column', height:'100vh', background:'var(--color-bg)', overflow:'hidden', fontFamily:'var(--font-body)' }}>
@@ -520,21 +630,32 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
       </div>
 
       {/* Main Visual Area */}
-      <div style={{ flexShrink:0, height:'340px', margin:'12px 12px 0', position:'relative', borderRadius:'var(--radius-lg)', overflow:'hidden', boxShadow:'var(--shadow-md)', backgroundImage:'url('+bgImage+')', backgroundSize:'cover', backgroundPosition:'center top' }}>
+      <div style={{ flexShrink:0, height:'340px', margin:'12px 12px 0', position:'relative', borderRadius:'var(--radius-lg)', overflow:'hidden', boxShadow:'var(--shadow-md)', backgroundColor:'var(--color-surface-2)', backgroundImage: bgImage ? 'url('+bgImage+')' : 'none', backgroundSize: (modelConfig && modelConfig.isUserPhoto) ? 'contain' : 'cover', backgroundRepeat:'no-repeat', backgroundPosition:'center top' }}>
 
         {/* Generated image overlay */}
         {generatedImage && (
-          <img src={generatedImage} alt="Generated outfit" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover', animation:'fadeIn 0.8s ease', zIndex:1 }} />
+          <img src={generatedImage} alt="Generated outfit" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'contain', background:'var(--color-surface-2)', animation:'fadeIn 0.8s ease', zIndex:1 }} />
+        )}
+
+        {/* Notice (e.g. try-on not switched on, or needs a photo) */}
+        {notice && !isLoading && (
+          <div style={{ position:'absolute', left:'12px', right:'12px', bottom:'12px', background:'rgba(44,40,37,0.9)', color:'white', padding:'12px 14px', borderRadius:'var(--radius-md)', fontSize:'0.82rem', lineHeight:1.45, zIndex:2 }}>
+            {notice}
+            <button onClick={() => setNotice(null)} style={{ marginLeft:'8px', background:'none', border:'none', color:'var(--color-sage-light)', cursor:'pointer', fontSize:'0.8rem', textDecoration:'underline' }}>OK</button>
+          </div>
         )}
 
         {/* Loading overlay */}
         {isLoading && (
           <div style={{ position:'absolute', inset:0, background:'rgba(44,40,37,0.88)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', zIndex:3 }}>
             <div style={{ color:'white', fontFamily:'var(--font-display)', fontSize:'1.3rem', marginBottom:'20px', animation:'pulse 1.5s ease infinite', textAlign:'center', padding:'0 20px' }}>
-              {LOADING_MSGS[Math.min(loadingStep, 3)]}
+              {LOADING_MSGS[loadingStep % LOADING_MSGS.length]}
             </div>
+            {progressText && (
+              <div style={{ color:'rgba(255,255,255,0.75)', fontSize:'0.8rem', marginBottom:'14px', textAlign:'center', padding:'0 20px' }}>{progressText}</div>
+            )}
             <div style={{ width:'200px', height:'4px', background:'rgba(255,255,255,0.2)', borderRadius:'2px' }}>
-              <div style={{ width: (Math.min(loadingStep+1,4)/4*100)+'%', height:'100%', background:'var(--color-sage)', borderRadius:'2px', transition:'width 1.2s ease' }} />
+              <div style={{ width: (Math.min(loadingStep+1,12)/12*100)+'%', height:'100%', background:'var(--color-sage)', borderRadius:'2px', transition:'width 1.2s ease' }} />
             </div>
           </div>
         )}
@@ -644,7 +765,10 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
             <div style={{ fontSize:'0.6rem', color:'var(--color-text-muted)', marginTop:'3px' }}>{formatRelTime(gen.timestamp)}</div>
           </div>
         ))}
-        <button onClick={() => setShowCompare(true)}
+        {generations.length === 0 && (
+          <div style={{ fontSize:'0.75rem', color:'var(--color-text-light)', flexShrink:0 }}>Your looks will appear here</div>
+        )}
+        <button onClick={() => generations.length >= 2 ? setShowCompare(true) : setNotice('Make at least two looks to compare them side by side.')}
           style={{ marginLeft:'auto', flexShrink:0, padding:'6px 14px', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', background:'white', color:'var(--color-sage)', fontSize:'0.78rem', cursor:'pointer', whiteSpace:'nowrap' }}>
           ⊞ Compare
         </button>
@@ -659,15 +783,16 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
 
             {/* Section A: Upload Photo */}
             <div style={{ marginBottom:'4px', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', color:'var(--color-text-muted)', fontWeight:600 }}>📸 Upload Your Photo</div>
-            <div style={{ position:'relative', border:'2px dashed var(--color-border)', borderRadius:'var(--radius-md)', height:'160px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'var(--color-surface-2)', marginTop:'8px' }}>
+            <input type="file" ref={photoInputRef} accept="image/*" style={{ display:'none' }} onChange={handleModelPhoto} />
+            <div onClick={() => photoInputRef.current && photoInputRef.current.click()} style={{ cursor:'pointer', position:'relative', border:'2px dashed var(--color-border)', borderRadius:'var(--radius-md)', height:'160px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'var(--color-surface-2)', marginTop:'8px' }}>
               <div style={{ fontSize:'2rem', marginBottom:'8px' }}>📷</div>
-              <div style={{ fontSize:'0.9rem', color:'var(--color-text-muted)' }}>Drop photo here or tap to browse</div>
+              <div style={{ fontSize:'0.9rem', color:'var(--color-text-muted)' }}>Tap to choose a full-length photo</div>
               {/* Corner handles */}
               {[{top:'14px',left:'14px'},{top:'14px',right:'14px'},{bottom:'14px',left:'14px'},{bottom:'14px',right:'14px'}].map((pos,i) => (
                 <div key={i} style={{ position:'absolute', width:'12px', height:'12px', border:'2px solid var(--color-sage)', ...pos }} />
               ))}
             </div>
-            <div style={{ fontSize:'0.75rem', color:'var(--color-text-muted)', fontStyle:'italic', marginTop:'8px', marginBottom:'20px' }}>🔒 Head is auto-cropped for privacy</div>
+            <div style={{ fontSize:'0.75rem', color:'var(--color-text-muted)', fontStyle:'italic', marginTop:'8px', marginBottom:'20px' }}>🔒 Your photo stays in this browser until you press Visualize Fit. Then it goes to the try-on service to make your look.</div>
 
             <div style={{ height:'1px', background:'var(--color-border)', margin:'20px 0' }} />
 
@@ -746,15 +871,18 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
   // Initial greeting
   useEffect(() => {
     const rackLen = rack ? rack.length : 0;
-    setMessages([{
+    // Refresh the greeting as the rack fills, until the chat has started
+    setMessages(prev => prev.length > 1 ? prev : [{
       id: 1,
       role: 'ai',
-      text: "Salaam! I'm your AI stylist ✦ I've analyzed your rack of " + rackLen + " pieces. What vibe are we going for today? 🌿",
+      text: rackLen > 0
+        ? "Salaam! I'm your AI stylist ✦ I've looked at your rack of " + rackLen + " pieces. What vibe are we going for today? 🌿"
+        : "Salaam! I'm your AI stylist ✦ Your rack is empty for now. Import a link or upload your own clothes, then ask me what to pair. 🌿",
       recommendations: [],
       modesty_params: null,
       timestamp: new Date(),
     }]);
-  }, []);
+  }, [rack ? rack.length : 0]);
 
   // Auto-scroll
   useEffect(() => {
@@ -789,12 +917,21 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
       };
 
       const msgText = personalityMode === 'hype' ? resp.hype : resp.honest;
-      const recItems = (rack || []).filter(i => (resp.recommendations || []).includes(i.id));
+      // Pick one piece per suggested category from the user's own rack, skipping what's already in the look
+      const inLook = (id) => (activeOutfit || []).some(o => o.id === id);
+      const recItems = [];
+      (resp.recommendations || []).forEach(cat => {
+        const pick = (rack || []).find(i => i.category === cat && !inLook(i.id) && !recItems.includes(i));
+        if (pick) recItems.push(pick);
+      });
+      const emptyNote = recItems.length === 0
+        ? ' Add a few pieces to your rack (import a link or upload your own) and I can pick from them.'
+        : '';
 
       const aiMsg = {
         id: Date.now() + 1,
         role: 'ai',
-        text: resp.text + ' ' + msgText,
+        text: resp.text + ' ' + msgText + emptyNote,
         recommendations: recItems,
         modesty_params: isModestMode ? resp.modesty_params : null,
         timestamp: new Date(),
@@ -1074,13 +1211,15 @@ function App() {
     }));
   }, []);
 
-  const handleVisualize = useCallback(() => {
+  const handleVisualize = useCallback((imageUrl, pieces) => {
+    // imageUrl is the real try-on result from FittingRoom
+    const worn = pieces || activeOutfit;
     const newGen = {
       id: 'gen-' + Date.now(),
       timestamp: new Date().toISOString(),
-      imageUrl: 'https://picsum.photos/seed/gen' + Date.now() + '/600/800',
-      items: activeOutfit.map(i => i.id),
-      label: 'My Look',
+      imageUrl,
+      items: worn.map(i => i.id),
+      label: worn.length === 1 ? worn[0].name : 'Look with ' + worn.length + ' pieces',
     };
     setGenerations(prev => [newGen, ...prev]);
   }, [activeOutfit]);

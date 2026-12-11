@@ -14,15 +14,18 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
   // Initial greeting
   useEffect(() => {
     const rackLen = rack ? rack.length : 0;
-    setMessages([{
+    // Refresh the greeting as the rack fills, until the chat has started
+    setMessages(prev => prev.length > 1 ? prev : [{
       id: 1,
       role: 'ai',
-      text: "Salaam! I'm your AI stylist ✦ I've analyzed your rack of " + rackLen + " pieces. What vibe are we going for today? 🌿",
+      text: rackLen > 0
+        ? "Salaam! I'm your AI stylist ✦ I've looked at your rack of " + rackLen + " pieces. What vibe are we going for today? 🌿"
+        : "Salaam! I'm your AI stylist ✦ Your rack is empty for now. Import a link or upload your own clothes, then ask me what to pair. 🌿",
       recommendations: [],
       modesty_params: null,
       timestamp: new Date(),
     }]);
-  }, []);
+  }, [rack ? rack.length : 0]);
 
   // Auto-scroll
   useEffect(() => {
@@ -57,12 +60,21 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
       };
 
       const msgText = personalityMode === 'hype' ? resp.hype : resp.honest;
-      const recItems = (rack || []).filter(i => (resp.recommendations || []).includes(i.id));
+      // Pick one piece per suggested category from the user's own rack, skipping what's already in the look
+      const inLook = (id) => (activeOutfit || []).some(o => o.id === id);
+      const recItems = [];
+      (resp.recommendations || []).forEach(cat => {
+        const pick = (rack || []).find(i => i.category === cat && !inLook(i.id) && !recItems.includes(i));
+        if (pick) recItems.push(pick);
+      });
+      const emptyNote = recItems.length === 0
+        ? ' Add a few pieces to your rack (import a link or upload your own) and I can pick from them.'
+        : '';
 
       const aiMsg = {
         id: Date.now() + 1,
         role: 'ai',
-        text: resp.text + ' ' + msgText,
+        text: resp.text + ' ' + msgText + emptyNote,
         recommendations: recItems,
         modesty_params: isModestMode ? resp.modesty_params : null,
         timestamp: new Date(),

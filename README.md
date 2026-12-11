@@ -59,3 +59,23 @@ api/import-product.js    # Vercel function: reads a product link (Shopify JSON, 
 | Background | `#FAF9F7` |
 | Display Font | Cormorant Garamond |
 | Body Font | Inter |
+
+## Switching on real try-on (FASHN)
+
+"Visualize Fit" sends your uploaded photo and each garment to FASHN's Try-On Max model through `api/try-on.js`.
+Pieces are layered one at a time (bottoms, tops, outer layers, then hijab and accessories), and the
+styling toggles (tuck, open/closed jacket, hijab style) are sent as instructions.
+
+It stays off until a key is added:
+
+1. Create a FASHN account and an API key in the FASHN app (API section). FASHN is prepaid: about
+   $0.075 per garment at the fast setting, with a $7.50 minimum top-up.
+2. In Vercel open the `virtual-fitting-room` project, then Settings, then Environment Variables.
+3. Add a variable named `FASHN_API_KEY` with the key as its value (Production and Preview).
+4. Redeploy (Deployments, then the latest one, then Redeploy) so the new variable is picked up.
+
+Never put the key in the code or commit it. Without the key the app shows
+"Real try-on isn't switched on yet" instead of a result.
+
+The sample mannequins are placeholder photos. Try-on needs a real full-length photo uploaded
+with "Change Model", then "Upload Your Photo".

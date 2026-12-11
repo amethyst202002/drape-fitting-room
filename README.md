@@ -18,22 +18,34 @@ Deployed via Vercel. See the [live app](https://drape-fitting-room.vercel.app) *
 ## 🚀 Run Locally
 
 ```bash
-npx serve .
-# → open http://localhost:3000
+npx vercel dev
+# → open http://localhost:3000  (also runs the /api product importer)
 ```
 
-No build step needed — React + Babel load from CDN.
+`npx serve .` still shows the app, but link import then falls back to microlink.io because `/api` isn't running.
+
+## 🛠 Editing the code
+
+`index.html` is what Vercel serves. It is **generated** from the source files, so edit the sources, then rebuild:
+
+```bash
+node build.js
+```
+
+`build.js` merges `mockData.js`, `UniversalRack.jsx`, `FittingRoom.jsx`, `AIStylist.jsx` and `App.jsx` into one script inside `template.html`, with a single `React` hooks line at the top. Don't put `import`/`export` or your own `const { ... } = React;` lines in the sources.
 
 ## 📁 Structure
 
 ```
-index.html          # Entry point + design tokens
-mockData.js         # Mock garments, mannequins, AI responses
-UniversalRack.jsx   # Screen 1: Home / Rack
-FittingRoom.jsx     # Screen 2: Core fitting engine
-AIStylist.jsx       # Screen 3: AI chat drawer
-App.jsx             # Global state + navigation
-vercel.json         # Static deployment config
+template.html            # Page shell: fonts, design tokens, CDN scripts
+build.js                 # Rebuilds index.html from the sources below
+index.html               # Generated — the file Vercel serves
+mockData.js              # Mock garments, mannequins, AI responses
+UniversalRack.jsx        # Screen 1: Home / Rack (link import, uploads, category picker)
+FittingRoom.jsx          # Screen 2: Core fitting engine
+AIStylist.jsx            # Screen 3: AI chat drawer
+App.jsx                  # Global state + navigation
+api/import-product.js    # Vercel function: reads a product link (Shopify JSON, else page tags)
 ```
 
 ## 🎨 Design System

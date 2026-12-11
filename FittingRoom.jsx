@@ -1,7 +1,7 @@
 // FittingRoom.jsx — Screen 2: The Core Fitting Engine
 // No import/export — global Babel CDN scope
 
-const { useState, useEffect, useRef } = React;
+
 
 const LOADING_MSGS = [
   'Scanning fabric textures...',

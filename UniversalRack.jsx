@@ -1,7 +1,31 @@
 // UniversalRack.jsx — Screen 1: Home / Universal Rack
 // No import/export — global Babel CDN scope
 
-const { useState, useRef } = React;
+
+
+// Categories offered when importing a product link
+const IMPORT_CATEGORIES = [
+  { value:'top',       label:'Top' },
+  { value:'bottom',    label:'Bottom' },
+  { value:'outerwear', label:'Outerwear' },
+  { value:'headwear',  label:'Headwear' },
+  { value:'accessory', label:'Accessory' },
+];
+
+// Best guess at a category from a product's title/type/tags (English + Arabic). The user can change it.
+function guessCategory(text) {
+  const t = String(text || '').toLowerCase();
+  const rules = [
+    ['headwear',  /hijab|scarf|shawl|turban|khimar|niqab|bonnet|underscarf|\bhat\b|\bcap\b|beanie|حجاب|طرح|شال|خمار|اسدال|بندانة|كاب|قبعة/],
+    ['outerwear', /jacket|coat|blazer|cardigan|kimono|parka|trench|gilet|\bvest\b|poncho|abaya|sweatshirt|hoodie|جاكيت|جاكت|معطف|بالطو|كارديجان|بليزر|كيمونو|عباي|هودي|سويت/],
+    ['bottom',    /skirt|trouser|pants|jeans|jean\b|legging|shorts|culotte|palazzo|جيب|جيبة|جيبه|تنور|بنطلون|بنطال|ليجن|شورت|جينز/],
+    ['accessory', /\bbag\b|handbag|tote|clutch|belt|necklace|earring|bracelet|\bring\b|watch|sunglass|wallet|jewel|شنط|شنطة|حقيبة|حزام|سلسلة|حلق|اسورة|خاتم|ساعة|نظارة|محفظة|اكسسوار/],
+    ['top',       /shirt|t-shirt|tee|blouse|top\b|tunic|sweater|jumper|polo|tank|camisole|long[- ]sleeve|dress|بلوز|قميص|شيميز|تيشيرت|تي شيرت|توب|تونيك|بلوفر|فستان/],
+  ];
+  // Order matters: a "denim jacket" should be outerwear, not a bottom, so jackets/scarves are checked first
+  for (const [cat, re] of rules) if (re.test(t)) return cat;
+  return 'top';
+}
 
 function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenStylist }) {
   const [activeFilter, setActiveFilter] = useState('All');
@@ -27,40 +51,58 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
   const isInOutfit = (id) => activeOutfit.some(i => i.id === id);
   const ownedCount = rack.filter(i => i.owned).length;
 
-  const handleImport = () => {
-    if (!importUrl.trim()) return;
+  const domainOf = (url) => { try { return new URL(url).hostname.replace('www.',''); } catch(e) { return 'Store'; } };
+
+  const handleImport = async () => {
+    const url = importUrl.trim();
+    if (!url) return;
     setImportStep(1);
-    // Use microlink.io to fetch real Open Graph metadata from the product URL
-    const apiUrl = 'https://api.microlink.io?url=' + encodeURIComponent(importUrl.trim());
-    fetch(apiUrl)
-      .then(r => r.json())
-      .then(data => {
-        const d = data.data || {};
-        const name  = d.title || d.description || 'Product';
-        const img   = (d.image && d.image.url) ? d.image.url : null;
-        const brand = d.publisher || d.author || ((() => { try { return new URL(importUrl).hostname.replace('www.',''); } catch(e) { return 'Store'; } })());
-        const price = d.price || '';
-        setImportedItem({
-          name:     name.length > 60 ? name.slice(0, 60) + '...' : name,
-          brand:    brand,
-          price:    price || 'See site',
-          imageUrl: img || 'https://picsum.photos/seed/import' + Date.now() + '/400/500',
-          sourceUrl: importUrl.trim(),
-        });
-        setImportStep(2);
-      })
-      .catch(() => {
-        // Fallback: use URL domain + placeholder
-        const domain = (() => { try { return new URL(importUrl).hostname.replace('www.',''); } catch(e) { return 'Store'; } })();
-        setImportedItem({
-          name: 'Product from ' + domain,
-          brand: domain,
-          price: 'See site',
-          imageUrl: 'https://picsum.photos/seed/import' + Date.now() + '/400/500',
-          sourceUrl: importUrl.trim(),
-        });
-        setImportStep(2);
-      });
+    let item = null;
+
+    // 1. Our own importer (Vercel function): reads Shopify product data or the page's product tags
+    try {
+      const r = await fetch('/api/import-product?url=' + encodeURIComponent(url));
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.name) {
+          item = {
+            name: d.name,
+            brand: d.brand || domainOf(url),
+            price: d.price || 'See site',
+            imageUrl: d.imageUrl,
+            category: guessCategory([d.productType, d.tags, d.name].join(' ')),
+          };
+        }
+      }
+    } catch (e) { /* fall through to the next method */ }
+
+    // 2. Backup: microlink.io link preview
+    if (!item) {
+      try {
+        const r = await fetch('https://api.microlink.io?url=' + encodeURIComponent(url));
+        const d = ((await r.json()) || {}).data || {};
+        if (d.title) {
+          item = {
+            name: d.title,
+            brand: d.publisher || d.author || domainOf(url),
+            price: d.price || 'See site',
+            imageUrl: (d.image && d.image.url) || null,
+            category: guessCategory(d.title),
+          };
+        }
+      } catch (e) { /* fall through */ }
+    }
+
+    // 3. Nothing readable: keep the link with a placeholder so the user can still add it
+    if (!item) {
+      item = { name: 'Product from ' + domainOf(url), brand: domainOf(url), price: 'See site', imageUrl: null, category: 'top' };
+    }
+
+    if (item.name.length > 60) item.name = item.name.slice(0, 60) + '...';
+    if (!item.imageUrl) item.imageUrl = 'https://picsum.photos/seed/import' + Date.now() + '/400/500';
+    item.sourceUrl = url;
+    setImportedItem(item);
+    setImportStep(2);
   };
 
   const handleAddFromModal = () => {
@@ -76,9 +118,13 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
   };
 
   const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      onUploadOwn(e.target.files[0]);
-    }
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    // Read the photo so the closet card shows the real picture
+    const reader = new FileReader();
+    reader.onload = (evt) => onUploadOwn({ file, dataUrl: evt.target.result });
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleScreenshotChange = (e) => {
@@ -291,6 +337,21 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                     <div style={{ fontWeight:600, marginTop:'4px' }}>{importedItem.name}</div>
                     <div style={{ color:'var(--color-sage-dark)', fontWeight:500, marginTop:'4px' }}>{importedItem.price}</div>
                   </div>
+                </div>
+                <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'8px' }}>Category</div>
+                <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
+                  {IMPORT_CATEGORIES.map(c => (
+                    <button
+                      key={c.value}
+                      onClick={() => setImportedItem(prev => ({ ...prev, category: c.value }))}
+                      style={{
+                        padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
+                        border: importedItem.category === c.value ? 'none' : '1px solid var(--color-border)',
+                        background: importedItem.category === c.value ? 'var(--color-sage)' : 'var(--color-surface)',
+                        color: importedItem.category === c.value ? 'white' : 'var(--color-text-muted)',
+                      }}
+                    >{c.label}</button>
+                  ))}
                 </div>
                 <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={handleAddFromModal}>
                   Add to Rack

@@ -1,18 +1,18 @@
 // AIStylist.jsx — Screen 3: AI Stylist Chat Drawer
 // No import/export — global Babel CDN scope
 
-const { useState: useStylistState, useEffect: useStylistEffect, useRef: useStylistRef } = React;
+
 
 function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOutfit }) {
-  const [messages, setMessages]           = useStylistState([]);
-  const [inputText, setInputText]         = useStylistState('');
-  const [isModestMode, setIsModestMode]   = useStylistState(true);
-  const [personalityMode, setPersonality] = useStylistState('hype');
-  const [isTyping, setIsTyping]           = useStylistState(false);
-  const messagesEndRef                    = useStylistRef(null);
+  const [messages, setMessages]           = useState([]);
+  const [inputText, setInputText]         = useState('');
+  const [isModestMode, setIsModestMode]   = useState(true);
+  const [personalityMode, setPersonality] = useState('hype');
+  const [isTyping, setIsTyping]           = useState(false);
+  const messagesEndRef                    = useRef(null);
 
   // Initial greeting
-  useStylistEffect(() => {
+  useEffect(() => {
     const rackLen = rack ? rack.length : 0;
     setMessages([{
       id: 1,
@@ -25,7 +25,7 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
   }, []);
 
   // Auto-scroll
-  useStylistEffect(() => {
+  useEffect(() => {
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior:'smooth' });
     }

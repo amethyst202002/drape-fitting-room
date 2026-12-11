@@ -1,0 +1,7 @@
+# Only index.html and the api/ folder are needed online
+*.jsx
+mockData.js
+template.html
+build.js
+README.md
+deploy.ps1

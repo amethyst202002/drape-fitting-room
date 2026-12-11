@@ -1,4 +1,5 @@
-﻿<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#FAF9F7"><title>DRAPE - Virtual Fitting Room</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;0,700;1,300;1,400;1,600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"><style>:root{--color-bg:#FAF9F7;--color-surface:#FFFFFF;--color-surface-2:#F4F1EC;--color-border:#E8E2D9;--color-sage:#8A9E8C;--color-sage-light:#C8D8C9;--color-sage-dark:#5A7A5C;--color-beige:#C9B99A;--color-beige-light:#EDE7DC;--color-beige-dark:#9A8060;--color-text:#2C2825;--color-text-muted:#8A7F74;--color-text-light:#B5ADA3;--color-cta:#3D3530;--color-cta-hover:#5A4F48;--color-danger:#C97A6A;--color-gold:#C4A96D;--color-accent:#8A9E8C;--radius-sm:8px;--radius-md:14px;--radius-lg:20px;--radius-xl:28px;--radius-pill:999px;--shadow-sm:0 1px 4px rgba(44,40,37,.07);--shadow-md:0 4px 16px rgba(44,40,37,.10);--shadow-lg:0 12px 40px rgba(44,40,37,.14);--font-display:'Cormorant Garamond',Georgia,serif;--font-body:'Inter',system-ui,sans-serif;--transition:.22s cubic-bezier(.4,0,.2,1)}*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}html,body{height:100%;overflow-x:hidden}body{font-family:var(--font-body);background:#E0D8D0;color:var(--color-text);-webkit-font-smoothing:antialiased}#root{max-width:430px;margin:0 auto;min-height:100vh;position:relative;background:var(--color-bg);box-shadow:0 0 60px rgba(0,0,0,.15);overflow-x:hidden}@media(max-width:430px){body{background:var(--color-bg)}#root{box-shadow:none}}::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:var(--color-surface-2)}::-webkit-scrollbar-thumb{background:var(--color-sage-light);border-radius:4px}@keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes slideUp{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}@keyframes slideDown{from{transform:translateY(-20px);opacity:0}to{transform:translateY(0);opacity:1}}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}@keyframes dotBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}input[type=range]{-webkit-appearance:none;height:4px;border-radius:2px;background:var(--color-sage-light);outline:none;cursor:pointer}input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--color-beige-dark);cursor:pointer;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}button,input,select,textarea{font-family:var(--font-body)}</style></head><body><div id="root"></div><script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script><script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script><script src="https://unpkg.com/@babel/standalone/babel.min.js"></script><script type="text/babel">const { useState, useEffect, useRef, useCallback, useMemo } = React;
+﻿<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#FAF9F7"><title>DRAPE - Virtual Fitting Room</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;0,700;1,300;1,400;1,600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"><style>:root{--color-bg:#FAF9F7;--color-surface:#FFFFFF;--color-surface-2:#F4F1EC;--color-border:#E8E2D9;--color-sage:#8A9E8C;--color-sage-light:#C8D8C9;--color-sage-dark:#5A7A5C;--color-beige:#C9B99A;--color-beige-light:#EDE7DC;--color-beige-dark:#9A8060;--color-text:#2C2825;--color-text-muted:#8A7F74;--color-text-light:#B5ADA3;--color-cta:#3D3530;--color-cta-hover:#5A4F48;--color-danger:#C97A6A;--color-gold:#C4A96D;--color-accent:#8A9E8C;--radius-sm:8px;--radius-md:14px;--radius-lg:20px;--radius-xl:28px;--radius-pill:999px;--shadow-sm:0 1px 4px rgba(44,40,37,.07);--shadow-md:0 4px 16px rgba(44,40,37,.10);--shadow-lg:0 12px 40px rgba(44,40,37,.14);--font-display:'Cormorant Garamond',Georgia,serif;--font-body:'Inter',system-ui,sans-serif;--transition:.22s cubic-bezier(.4,0,.2,1)}*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}html,body{height:100%;overflow-x:hidden}body{font-family:var(--font-body);background:#E0D8D0;color:var(--color-text);-webkit-font-smoothing:antialiased}#root{max-width:430px;margin:0 auto;min-height:100vh;position:relative;background:var(--color-bg);box-shadow:0 0 60px rgba(0,0,0,.15);overflow-x:hidden}@media(max-width:430px){body{background:var(--color-bg)}#root{box-shadow:none}}::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:var(--color-surface-2)}::-webkit-scrollbar-thumb{background:var(--color-sage-light);border-radius:4px}@keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes slideUp{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}@keyframes slideDown{from{transform:translateY(-20px);opacity:0}to{transform:translateY(0);opacity:1}}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}@keyframes dotBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}input[type=range]{-webkit-appearance:none;height:4px;border-radius:2px;background:var(--color-sage-light);outline:none;cursor:pointer}input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--color-beige-dark);cursor:pointer;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}button,input,select,textarea{font-family:var(--font-body)}</style></head><body><div id="root"></div><script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script><script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script><script src="https://unpkg.com/@babel/standalone/babel.min.js"></script><script type="text/babel">
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
 // mockData.js — Global mock state for DRAPE Virtual Fitting Room
 // No import/export — loaded as global script via Babel CDN
@@ -87,11 +88,34 @@ const MOCK_GENERATIONS = [
   { id:'gen-3', timestamp: new Date(Date.now() - 3*60*60*1000).toISOString(), imageUrl:'https://picsum.photos/seed/gen3/600/800', items:['item-3','item-6','item-8'], label:'Editorial Street Style' },
 ];
 
-
 // UniversalRack.jsx — Screen 1: Home / Universal Rack
 // No import/export — global Babel CDN scope
 
 
+
+// Categories offered when importing a product link
+const IMPORT_CATEGORIES = [
+  { value:'top',       label:'Top' },
+  { value:'bottom',    label:'Bottom' },
+  { value:'outerwear', label:'Outerwear' },
+  { value:'headwear',  label:'Headwear' },
+  { value:'accessory', label:'Accessory' },
+];
+
+// Best guess at a category from a product's title/type/tags (English + Arabic). The user can change it.
+function guessCategory(text) {
+  const t = String(text || '').toLowerCase();
+  const rules = [
+    ['headwear',  /hijab|scarf|shawl|turban|khimar|niqab|bonnet|underscarf|\bhat\b|\bcap\b|beanie|حجاب|طرح|شال|خمار|اسدال|بندانة|كاب|قبعة/],
+    ['outerwear', /jacket|coat|blazer|cardigan|kimono|parka|trench|gilet|\bvest\b|poncho|abaya|sweatshirt|hoodie|جاكيت|جاكت|معطف|بالطو|كارديجان|بليزر|كيمونو|عباي|هودي|سويت/],
+    ['bottom',    /skirt|trouser|pants|jeans|jean\b|legging|shorts|culotte|palazzo|جيب|جيبة|جيبه|تنور|بنطلون|بنطال|ليجن|شورت|جينز/],
+    ['accessory', /\bbag\b|handbag|tote|clutch|belt|necklace|earring|bracelet|\bring\b|watch|sunglass|wallet|jewel|شنط|شنطة|حقيبة|حزام|سلسلة|حلق|اسورة|خاتم|ساعة|نظارة|محفظة|اكسسوار/],
+    ['top',       /shirt|t-shirt|tee|blouse|top\b|tunic|sweater|jumper|polo|tank|camisole|long[- ]sleeve|dress|بلوز|قميص|شيميز|تيشيرت|تي شيرت|توب|تونيك|بلوفر|فستان/],
+  ];
+  // Order matters: a "denim jacket" should be outerwear, not a bottom, so jackets/scarves are checked first
+  for (const [cat, re] of rules) if (re.test(t)) return cat;
+  return 'top';
+}
 
 function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenStylist }) {
   const [activeFilter, setActiveFilter] = useState('All');
@@ -117,40 +141,58 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
   const isInOutfit = (id) => activeOutfit.some(i => i.id === id);
   const ownedCount = rack.filter(i => i.owned).length;
 
-  const handleImport = () => {
-    if (!importUrl.trim()) return;
+  const domainOf = (url) => { try { return new URL(url).hostname.replace('www.',''); } catch(e) { return 'Store'; } };
+
+  const handleImport = async () => {
+    const url = importUrl.trim();
+    if (!url) return;
     setImportStep(1);
-    // Use microlink.io to fetch real Open Graph metadata from the product URL
-    const apiUrl = 'https://api.microlink.io?url=' + encodeURIComponent(importUrl.trim());
-    fetch(apiUrl)
-      .then(r => r.json())
-      .then(data => {
-        const d = data.data || {};
-        const name  = d.title || d.description || 'Product';
-        const img   = (d.image && d.image.url) ? d.image.url : null;
-        const brand = d.publisher || d.author || ((() => { try { return new URL(importUrl).hostname.replace('www.',''); } catch(e) { return 'Store'; } })());
-        const price = d.price || '';
-        setImportedItem({
-          name:     name.length > 60 ? name.slice(0, 60) + '...' : name,
-          brand:    brand,
-          price:    price || 'See site',
-          imageUrl: img || 'https://picsum.photos/seed/import' + Date.now() + '/400/500',
-          sourceUrl: importUrl.trim(),
-        });
-        setImportStep(2);
-      })
-      .catch(() => {
-        // Fallback: use URL domain + placeholder
-        const domain = (() => { try { return new URL(importUrl).hostname.replace('www.',''); } catch(e) { return 'Store'; } })();
-        setImportedItem({
-          name: 'Product from ' + domain,
-          brand: domain,
-          price: 'See site',
-          imageUrl: 'https://picsum.photos/seed/import' + Date.now() + '/400/500',
-          sourceUrl: importUrl.trim(),
-        });
-        setImportStep(2);
-      });
+    let item = null;
+
+    // 1. Our own importer (Vercel function): reads Shopify product data or the page's product tags
+    try {
+      const r = await fetch('/api/import-product?url=' + encodeURIComponent(url));
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.name) {
+          item = {
+            name: d.name,
+            brand: d.brand || domainOf(url),
+            price: d.price || 'See site',
+            imageUrl: d.imageUrl,
+            category: guessCategory([d.productType, d.tags, d.name].join(' ')),
+          };
+        }
+      }
+    } catch (e) { /* fall through to the next method */ }
+
+    // 2. Backup: microlink.io link preview
+    if (!item) {
+      try {
+        const r = await fetch('https://api.microlink.io?url=' + encodeURIComponent(url));
+        const d = ((await r.json()) || {}).data || {};
+        if (d.title) {
+          item = {
+            name: d.title,
+            brand: d.publisher || d.author || domainOf(url),
+            price: d.price || 'See site',
+            imageUrl: (d.image && d.image.url) || null,
+            category: guessCategory(d.title),
+          };
+        }
+      } catch (e) { /* fall through */ }
+    }
+
+    // 3. Nothing readable: keep the link with a placeholder so the user can still add it
+    if (!item) {
+      item = { name: 'Product from ' + domainOf(url), brand: domainOf(url), price: 'See site', imageUrl: null, category: 'top' };
+    }
+
+    if (item.name.length > 60) item.name = item.name.slice(0, 60) + '...';
+    if (!item.imageUrl) item.imageUrl = 'https://picsum.photos/seed/import' + Date.now() + '/400/500';
+    item.sourceUrl = url;
+    setImportedItem(item);
+    setImportStep(2);
   };
 
   const handleAddFromModal = () => {
@@ -166,9 +208,13 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
   };
 
   const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      onUploadOwn(e.target.files[0]);
-    }
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    // Read the photo so the closet card shows the real picture
+    const reader = new FileReader();
+    reader.onload = (evt) => onUploadOwn({ file, dataUrl: evt.target.result });
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleScreenshotChange = (e) => {
@@ -382,6 +428,21 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                     <div style={{ color:'var(--color-sage-dark)', fontWeight:500, marginTop:'4px' }}>{importedItem.price}</div>
                   </div>
                 </div>
+                <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'8px' }}>Category</div>
+                <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
+                  {IMPORT_CATEGORIES.map(c => (
+                    <button
+                      key={c.value}
+                      onClick={() => setImportedItem(prev => ({ ...prev, category: c.value }))}
+                      style={{
+                        padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
+                        border: importedItem.category === c.value ? 'none' : '1px solid var(--color-border)',
+                        background: importedItem.category === c.value ? 'var(--color-sage)' : 'var(--color-surface)',
+                        color: importedItem.category === c.value ? 'white' : 'var(--color-text-muted)',
+                      }}
+                    >{c.label}</button>
+                  ))}
+                </div>
                 <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={handleAddFromModal}>
                   Add to Rack
                 </button>
@@ -396,7 +457,6 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     </div>
   );
 }
-
 
 // FittingRoom.jsx — Screen 2: The Core Fitting Engine
 // No import/export — global Babel CDN scope
@@ -670,7 +730,6 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
   );
 }
 
-
 // AIStylist.jsx — Screen 3: AI Stylist Chat Drawer
 // No import/export — global Babel CDN scope
 
@@ -896,12 +955,17 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
   );
 }
 
-
-
 // App.jsx — Global App Shell & State Manager
 // No import/export — global Babel CDN scope
 
 
+
+// Fitting-room styling toggles that suit each category
+function stylingTypeFor(category) {
+  if (category === 'outerwear') return 'openable';
+  if (category === 'headwear') return 'hijab_style';
+  return null;
+}
 
 function App() {
   const [universalRack, setUniversalRack]   = useState(INITIAL_STATE.universalRack);
@@ -959,8 +1023,8 @@ function App() {
       name: fetchedItem.name,
       brand: fetchedItem.brand,
       price: fetchedItem.price || 'See site',
-      category: 'top',
-      styling_type: null,
+      category: fetchedItem.category || 'top',
+      styling_type: stylingTypeFor(fetchedItem.category),
       owned: false,
       imageUrl: fetchedItem.imageUrl,
       sourceUrl: url,
@@ -980,16 +1044,18 @@ function App() {
     showToast((fetchedItem ? fetchedItem.name : 'Item') + ' added from ' + domain + '! 🎉');
   }, [showToast]);
 
-  const handleUploadOwn = useCallback((file) => {
+  const handleUploadOwn = useCallback(({ file, dataUrl }) => {
+    // dataUrl is the photo itself, so the closet card shows the real picture
+    const name = file ? file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') : 'My Item';
     const newItem = {
       id: 'closet-uploaded-' + Date.now(),
-      name: file ? file.name.replace(/\.[^.]+$/, '') : 'My Item',
+      name: (name.charAt(0).toUpperCase() + name.slice(1)) || 'My Item',
       brand: 'My Closet',
       price: '$0',
       category: 'top',
       styling_type: null,
       owned: true,
-      imageUrl: 'https://picsum.photos/seed/upload' + Date.now() + '/400/500',
+      imageUrl: dataUrl,
       sourceUrl: '',
     };
     setVirtualCloset(prev => [newItem, ...prev]);
@@ -1099,6 +1165,5 @@ function App() {
   );
 }
 
-
-
-ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));</script></body></html>
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+</script></body></html>

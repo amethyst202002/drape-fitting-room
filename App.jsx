@@ -1,7 +1,14 @@
-﻿// App.jsx — Global App Shell & State Manager
+// App.jsx — Global App Shell & State Manager
 // No import/export — global Babel CDN scope
 
-const { useState: useState, useCallback: useCallback } = React;
+
+
+// Fitting-room styling toggles that suit each category
+function stylingTypeFor(category) {
+  if (category === 'outerwear') return 'openable';
+  if (category === 'headwear') return 'hijab_style';
+  return null;
+}
 
 function App() {
   const [universalRack, setUniversalRack]   = useState(INITIAL_STATE.universalRack);
@@ -59,8 +66,8 @@ function App() {
       name: fetchedItem.name,
       brand: fetchedItem.brand,
       price: fetchedItem.price || 'See site',
-      category: 'top',
-      styling_type: null,
+      category: fetchedItem.category || 'top',
+      styling_type: stylingTypeFor(fetchedItem.category),
       owned: false,
       imageUrl: fetchedItem.imageUrl,
       sourceUrl: url,
@@ -80,16 +87,18 @@ function App() {
     showToast((fetchedItem ? fetchedItem.name : 'Item') + ' added from ' + domain + '! 🎉');
   }, [showToast]);
 
-  const handleUploadOwn = useCallback((file) => {
+  const handleUploadOwn = useCallback(({ file, dataUrl }) => {
+    // dataUrl is the photo itself, so the closet card shows the real picture
+    const name = file ? file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') : 'My Item';
     const newItem = {
       id: 'closet-uploaded-' + Date.now(),
-      name: file ? file.name.replace(/\.[^.]+$/, '') : 'My Item',
+      name: (name.charAt(0).toUpperCase() + name.slice(1)) || 'My Item',
       brand: 'My Closet',
       price: '$0',
       category: 'top',
       styling_type: null,
       owned: true,
-      imageUrl: 'https://picsum.photos/seed/upload' + Date.now() + '/400/500',
+      imageUrl: dataUrl,
       sourceUrl: '',
     };
     setVirtualCloset(prev => [newItem, ...prev]);
@@ -198,4 +207,3 @@ function App() {
     </div>
   );
 }
-

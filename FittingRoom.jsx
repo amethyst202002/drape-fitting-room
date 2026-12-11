@@ -88,17 +88,45 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
     setGeneratedImage(null);
     intervalRef.current = setInterval(() => setLoadingStep(s => s + 1), 2500);
     try {
+      const info = await fetch('/api/try-on?provider=1').then(r => r.json()).catch(() => ({}));
+      if (!info.provider) {
+        const err = new Error('not configured');
+        err.code = 'not_configured';
+        throw err;
+      }
       let current = modelConfig.imageUrl;
-      for (let k = 0; k < pieces.length; k++) {
-        setProgressText('Piece ' + (k + 1) + ' of ' + pieces.length + ': ' + pieces[k].name);
-        current = await dressOne(current, pieces[k]);
+      if (info.provider === 'gemini') {
+        // Gemini dresses the whole outfit in one go
+        setProgressText('Dressing ' + pieces.length + (pieces.length === 1 ? ' piece' : ' pieces') + ' with Gemini');
+        const r = await fetch('/api/try-on', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            modelImage: current,
+            items: pieces.map(p => ({ imageUrl: p.imageUrl, name: p.name, category: p.category, prompt: tryOnPrompt(p, stylingOptions[p.id] || {}) })),
+          }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (cancelledRef.current) throw new Error('cancelled');
+        if (!r.ok || !d.imageUrl) {
+          const err = new Error(d.message || 'Try-on did not work. Please try again.');
+          err.code = d.error;
+          throw err;
+        }
+        current = d.imageUrl;
+      } else {
+        // FASHN dresses one piece at a time, each result feeding the next
+        for (let k = 0; k < pieces.length; k++) {
+          setProgressText('Piece ' + (k + 1) + ' of ' + pieces.length + ': ' + pieces[k].name);
+          current = await dressOne(current, pieces[k]);
+        }
       }
       setGeneratedImage(current);
       onVisualize(current, pieces);
     } catch (e) {
       if (e.message !== 'cancelled') {
         setNotice(e.code === 'not_configured'
-          ? 'Real try-on isn\'t switched on yet. It starts working once a FASHN API key is added in Vercel (see the README).'
+          ? 'Real try-on isn\'t switched on yet. It starts working once a Gemini or FASHN API key is added in Vercel (see the README).'
           : e.message);
       }
     } finally {

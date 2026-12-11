@@ -60,21 +60,31 @@ api/import-product.js    # Vercel function: reads a product link (Shopify JSON, 
 | Display Font | Cormorant Garamond |
 | Body Font | Inter |
 
-## Switching on real try-on (FASHN)
+## Switching on real try-on (Gemini or FASHN)
 
-"Visualize Fit" sends your uploaded photo and each garment to FASHN's Try-On Max model through `api/try-on.js`.
-Pieces are layered one at a time (bottoms, tops, outer layers, then hijab and accessories), and the
-styling toggles (tuck, open/closed jacket, hijab style) are sent as instructions.
+"Visualize Fit" sends your uploaded photo and the garments to a try-on service through `api/try-on.js`.
+The styling toggles (tuck, open/closed jacket, hijab style) are sent as instructions.
+It stays off until ONE key is added in Vercel. If both keys are there, Gemini is used.
 
-It stays off until a key is added:
+### Option A: Gemini (Google), recommended to start
+Dresses the whole outfit, hijab included, in one picture. About $0.034 per look (1K image,
+model `gemini-nano-banana-2.1`). Image models have no free tier in the API, so the key needs billing:
+Google asks for a $5 minimum prepay the first time.
 
-1. Create a FASHN account and an API key in the FASHN app (API section). FASHN is prepaid: about
-   $0.075 per garment at the fast setting, with a $7.50 minimum top-up.
-2. In Vercel open the `virtual-fitting-room` project, then Settings, then Environment Variables.
-3. Add a variable named `FASHN_API_KEY` with the key as its value (Production and Preview).
-4. Redeploy (Deployments, then the latest one, then Redeploy) so the new variable is picked up.
+1. Go to aistudio.google.com, sign in with your Google account, click "Get API key", then "Create API key".
+2. In AI Studio set up billing for that key's project (Google's $5 minimum prepay).
+3. In Vercel open the `virtual-fitting-room` project, then Settings, then Environment Variables.
+4. Add a variable named `GEMINI_API_KEY` with the key as its value (Production and Preview).
+5. Redeploy (Deployments, then the latest one, then Redeploy).
 
-Never put the key in the code or commit it. Without the key the app shows
+Optional: `GEMINI_IMAGE_MODEL` picks a different Gemini image model (for example `gemini-3-pro-image`,
+higher quality at about $0.134 per look).
+
+### Option B: FASHN
+A dedicated try-on model. Dresses one piece at a time, about $0.075 per piece, $7.50 minimum top-up.
+Create an API key in the FASHN app (API section), then add it in Vercel as `FASHN_API_KEY` the same way.
+
+Never put a key in the code or commit it. Without a key the app shows
 "Real try-on isn't switched on yet" instead of a result.
 
 The sample mannequins are placeholder photos. Try-on needs a real full-length photo uploaded

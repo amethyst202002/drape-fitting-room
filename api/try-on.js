@@ -1,18 +1,29 @@
-// api/try-on.js — Vercel serverless function for real virtual try-on (FASHN Try-On Max)
+// api/try-on.js — Vercel serverless function for real virtual try-on
 //
-// Switched on by an environment variable in Vercel (Project → Settings → Environment Variables):
-//   FASHN_API_KEY = your key from https://app.fashn.ai (API section)
-// Without it, the app shows "try-on isn't switched on yet" and nothing is charged.
+// Two services are supported. Add ONE key in Vercel (Project → Settings → Environment Variables):
+//   GEMINI_API_KEY = a Google AI Studio key with billing turned on   (used first if present)
+//   FASHN_API_KEY  = a FASHN key (app.fashn.ai → API)                (used if there is no Gemini key)
+// Optional: GEMINI_IMAGE_MODEL to pick another Gemini image model (default gemini-nano-banana-2.1).
+// Without a key the app shows "try-on isn't switched on yet" and nothing is charged.
 //
-// POST /api/try-on   { modelImage, productImage, prompt }  → { id }
-//   modelImage / productImage: https URL or data:image/... (photos are shrunk in the browser first)
-// GET  /api/try-on?id=<id>                                  → { status, imageUrl, error }
+// GET  /api/try-on?provider=1                    → { provider: 'gemini' | 'fashn' | null }
 //
-// The app dresses one garment per call and feeds each result into the next call, so a
-// full outfit is layered piece by piece. Each call costs 1 FASHN credit (fast mode, 1K).
+// Gemini (whole outfit in one call, about $0.034 per look at 1K):
+// POST /api/try-on { modelImage, items:[{ imageUrl, name, category, prompt }] } → { status:'completed', imageUrl }
+//
+// FASHN (one garment per call; the app layers piece by piece, about $0.075 per piece):
+// POST /api/try-on { modelImage, productImage, prompt } → { id }
+// GET  /api/try-on?id=<id>                              → { status, imageUrl, error }
+//
+// Images are https URLs or data:image/... (photos are shrunk in the browser first).
 
 const FASHN = 'https://api.fashn.ai/v1';
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const GEMINI_DEFAULT_MODEL = 'gemini-nano-banana-2.1';
+const GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-image';
 const MAX_PROMPT = 300;
+const MAX_ITEMS = 8;
+const MAX_IMAGE_BYTES = 7 * 1024 * 1024;
 
 function send(res, status, body) {
   res.statusCode = status;
@@ -21,16 +32,20 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+function isPrivateHost(host) {
+  const h = host.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h.includes(':') || h.startsWith('[')) return true; // IPv6 literal
+  return /^\d+\.\d+\.\d+\.\d+$/.test(h); // no raw IP addresses at all
+}
+
 // Only accept data URIs or public https images (no internal addresses)
 function okImage(v) {
   if (typeof v !== 'string' || !v) return false;
-  if (/^data:image\/(png|jpe?g|webp|gif|avif);base64,/i.test(v)) return true;
+  if (/^data:image\/(png|jpe?g|webp|gif|avif|heic|heif);base64,/i.test(v)) return true;
   try {
     const u = new URL(v);
-    if (u.protocol !== 'https:') return false;
-    const h = u.hostname.toLowerCase();
-    if (h === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':') || h.endsWith('.local') || h.endsWith('.internal')) return false;
-    return true;
+    return u.protocol === 'https:' && !isPrivateHost(u.hostname);
   } catch (e) { return false; }
 }
 
@@ -44,53 +59,154 @@ function sameSite(req) {
   } catch (e) { return false; }
 }
 
+function readBody(req) {
+  return typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+}
+
+// ── Gemini ──────────────────────────────────────────────────────────────────
+
+// Turn an image (data URI or https URL) into Gemini's inline image part
+async function toInlineImage(src) {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(src);
+  if (m) return { inlineData: { mimeType: m[1].toLowerCase().replace('image/jpg', 'image/jpeg'), data: m[2] } };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(src, { headers: { Accept: 'image/*' }, redirect: 'follow', signal: ctrl.signal });
+    if (!r.ok) throw new Error('image ' + r.status);
+    if (r.url && isPrivateHost(new URL(r.url).hostname)) throw new Error('image host');
+    let type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!type.startsWith('image/')) type = 'image/jpeg';
+    if (type === 'image/jpg') type = 'image/jpeg';
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > MAX_IMAGE_BYTES) throw new Error('image too large');
+    return { inlineData: { mimeType: type, data: buf.toString('base64') } };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function geminiPrompt(items) {
+  const lines = items.map((it, i) => {
+    const kind = it.category === 'headwear' ? 'headscarf / hijab' : (it.category || 'garment');
+    const how = it.prompt ? ': ' + it.prompt : '';
+    return 'Image ' + (i + 2) + ' is a ' + kind + ' called "' + String(it.name || '').slice(0, 80) + '"' + how + '.';
+  });
+  return [
+    'Virtual try-on. Image 1 is a photo of a real person. Dress this exact person in the garments shown in the other images.',
+    ...lines,
+    'Keep the person\'s face, identity, skin tone, body shape and size, hair (unless a hijab covers it), pose, hands, camera angle, lighting and background exactly as in image 1. Do not slim, reshape or beautify the body.',
+    'Copy each garment\'s colour, pattern, fabric and cut faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab.',
+    'Keep the look modest: do not show more skin than in the original photo unless a garment clearly requires it.',
+    'Replace only the clothing the new garments cover; keep anything else the person is wearing.',
+    'Return one realistic, full-length photo of the same person wearing the outfit.',
+  ].join('\n');
+}
+
+async function callGemini(key, model, parts) {
+  const r = await fetch(GEMINI + encodeURIComponent(model) + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '3:4' } },
+    }),
+  });
+  const data = await r.json().catch(() => ({}));
+  return { r, data };
+}
+
+async function geminiTryOn(key, body, res) {
+  const { modelImage } = body;
+  const items = Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : [];
+  if (!okImage(modelImage) || items.length === 0 || !items.every(it => it && okImage(it.imageUrl))) {
+    return send(res, 400, { error: 'bad_image', message: 'A photo of you and at least one garment photo are needed.' });
+  }
+  let images;
+  try {
+    images = await Promise.all([modelImage, ...items.map(it => it.imageUrl)].map(toInlineImage));
+  } catch (e) {
+    return send(res, 400, { error: 'bad_image', message: 'One of the garment photos could not be loaded. Try importing it again or uploading the photo.' });
+  }
+  const clean = items.map(it => ({ name: it.name, category: it.category, prompt: String(it.prompt || '').slice(0, MAX_PROMPT) }));
+  const parts = [{ text: geminiPrompt(clean) }, ...images];
+
+  const chosen = process.env.GEMINI_IMAGE_MODEL || GEMINI_DEFAULT_MODEL;
+  let { r, data } = await callGemini(key, chosen, parts);
+  if (r.status === 404 && !process.env.GEMINI_IMAGE_MODEL) ({ r, data } = await callGemini(key, GEMINI_FALLBACK_MODEL, parts));
+
+  if (!r.ok) {
+    const msg = String((data && data.error && data.error.message) || ('Gemini error ' + r.status));
+    let friendly = 'The Gemini try-on did not work: ' + msg.slice(0, 200);
+    if (/api key/i.test(msg)) friendly = 'The Gemini key in Vercel was not accepted. Please check it.';
+    else if (r.status === 403 || r.status === 429 || /billing|quota|free tier/i.test(msg)) friendly = 'Gemini refused the request. Image try-on needs billing turned on for the key in Google AI Studio.';
+    return send(res, r.status === 401 || r.status === 403 ? r.status : 502, { error: 'start_failed', message: friendly });
+  }
+  const cand = (data.candidates || [])[0] || {};
+  const out = ((cand.content && cand.content.parts) || []).find(p => p.inlineData || p.inline_data);
+  if (!out) {
+    const blocked = /SAFETY|PROHIBITED|BLOCK/i.test(String(cand.finishReason || '') + String((data.promptFeedback || {}).blockReason || ''));
+    return send(res, 502, { error: 'no_image', message: blocked
+      ? 'Gemini declined to make this picture. Try a different photo or garment.'
+      : 'Gemini did not return a picture this time. Please try again.' });
+  }
+  const img = out.inlineData || out.inline_data;
+  return send(res, 200, { status: 'completed', imageUrl: 'data:' + (img.mimeType || img.mime_type || 'image/png') + ';base64,' + img.data });
+}
+
+// ── FASHN ───────────────────────────────────────────────────────────────────
+
+async function fashnStart(key, body, res) {
+  const { modelImage, productImage } = body;
+  if (!okImage(modelImage) || !okImage(productImage)) return send(res, 400, { error: 'bad_image', message: 'Both a model photo and a garment photo are needed.' });
+  const prompt = String(body.prompt || '').slice(0, MAX_PROMPT);
+  const r = await fetch(FASHN + '/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+    body: JSON.stringify({
+      model_name: 'tryon-max',
+      inputs: { model_image: modelImage, product_image: productImage, prompt, resolution: '1k', generation_mode: 'fast', output_format: 'jpeg' },
+    }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.id) {
+    const msg = (data && (data.message || data.error)) || ('FASHN error ' + r.status);
+    return send(res, r.status === 401 ? 401 : 502, { error: 'start_failed', message: String(msg) });
+  }
+  return send(res, 200, { id: data.id });
+}
+
+async function fashnStatus(key, id, res) {
+  if (!/^[A-Za-z0-9-]{8,80}$/.test(id)) return send(res, 400, { error: 'bad_id' });
+  const r = await fetch(FASHN + '/status/' + id, { headers: { Authorization: 'Bearer ' + key } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) return send(res, 502, { status: 'failed', error: (data && data.message) || 'Status check failed' });
+  return send(res, 200, {
+    status: data.status,
+    imageUrl: Array.isArray(data.output) ? data.output[0] : null,
+    error: data.error ? (data.error.message || data.error.name || 'Try-on failed') : null,
+  });
+}
+
+// ── Handler ─────────────────────────────────────────────────────────────────
+
 module.exports = async (req, res) => {
-  const key = process.env.FASHN_API_KEY;
-  if (!key) return send(res, 503, { error: 'not_configured', message: 'Real try-on is not switched on yet: add FASHN_API_KEY in Vercel.' });
+  const geminiKey = process.env.GEMINI_API_KEY;
+  const fashnKey = process.env.FASHN_API_KEY;
+  const provider = geminiKey ? 'gemini' : (fashnKey ? 'fashn' : null);
+  const q = req.query || {};
+
+  if (req.method === 'GET' && q.provider) return send(res, 200, { provider });
+  if (!provider) return send(res, 503, { error: 'not_configured', message: 'Real try-on is not switched on yet: add GEMINI_API_KEY or FASHN_API_KEY in Vercel.' });
   if (!sameSite(req)) return send(res, 403, { error: 'forbidden' });
 
   try {
     if (req.method === 'POST') {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-      const { modelImage, productImage } = body;
-      if (!okImage(modelImage) || !okImage(productImage)) return send(res, 400, { error: 'bad_image', message: 'Both a model photo and a garment photo are needed.' });
-      const prompt = String(body.prompt || '').slice(0, MAX_PROMPT);
-      const r = await fetch(FASHN + '/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-        body: JSON.stringify({
-          model_name: 'tryon-max',
-          inputs: {
-            model_image: modelImage,
-            product_image: productImage,
-            prompt,
-            resolution: '1k',
-            generation_mode: 'fast',
-            output_format: 'jpeg',
-          },
-        }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.id) {
-        const msg = (data && (data.message || data.error)) || ('FASHN error ' + r.status);
-        return send(res, r.status === 401 ? 401 : 502, { error: 'start_failed', message: String(msg) });
-      }
-      return send(res, 200, { id: data.id });
+      const body = readBody(req);
+      if (provider === 'gemini') return await geminiTryOn(geminiKey, body, res);
+      return await fashnStart(fashnKey, body, res);
     }
-
-    if (req.method === 'GET') {
-      const id = String((req.query && req.query.id) || '');
-      if (!/^[A-Za-z0-9-]{8,80}$/.test(id)) return send(res, 400, { error: 'bad_id' });
-      const r = await fetch(FASHN + '/status/' + id, { headers: { Authorization: 'Bearer ' + key } });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) return send(res, 502, { status: 'failed', error: (data && data.message) || 'Status check failed' });
-      return send(res, 200, {
-        status: data.status,
-        imageUrl: Array.isArray(data.output) ? data.output[0] : null,
-        error: data.error ? (data.error.message || data.error.name || 'Try-on failed') : null,
-      });
-    }
-
+    if (req.method === 'GET' && provider === 'fashn') return await fashnStatus(fashnKey, String(q.id || ''), res);
     res.setHeader('Allow', 'GET, POST');
     return send(res, 405, { error: 'method_not_allowed' });
   } catch (e) {

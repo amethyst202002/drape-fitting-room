@@ -5,3 +5,6 @@ template.html
 build.js
 README.md
 deploy.ps1
+mannequins/*.py
+mannequins/*.sh
+mannequins/render/

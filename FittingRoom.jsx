@@ -10,11 +10,12 @@ const LOADING_MSGS = [
   'Revealing your look...',
 ];
 
-// Order pieces so layers go on in a sensible sequence: bottoms, tops, outer layers, then hijab/accessories
+// Order pieces so layers go on in a sensible sequence: bottoms, tops, outer layers, hijab, then belt, shoes, bag and jewellery
 function orderForLayering(items) {
-  const rank = { bottom:0, top:1, outerwear:2, headwear:3, accessory:4 };
-  return [...items].sort((a, b) => (rank[a.category] ?? 1) - (rank[b.category] ?? 1));
+  const rank = (it) => (CATEGORY_BY_VALUE[it.category] ? CATEGORY_BY_VALUE[it.category].layer : 1);
+  return [...items].sort((a, b) => rank(a) - rank(b));
 }
+const MAX_LOOK_PIECES = 10;
 
 // Turn the styling toggles into instructions for the try-on service
 function tryOnPrompt(item, opts) {
@@ -98,6 +99,10 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
       return;
     }
     const pieces = orderForLayering(activeOutfit);
+    if (pieces.length > MAX_LOOK_PIECES) {
+      setNotice('That\'s ' + pieces.length + ' pieces. Try-on can dress up to ' + MAX_LOOK_PIECES + ' at once, so take a few off and try again.');
+      return;
+    }
     setIsLoading(true);
     setLoadingStep(0);
     setGeneratedImage(null);
@@ -133,10 +138,20 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         }
         current = d.imageUrl;
       } else {
-        // FASHN dresses one piece at a time, each result feeding the next
-        for (let k = 0; k < pieces.length; k++) {
-          setProgressText('Piece ' + (k + 1) + ' of ' + pieces.length + ': ' + pieces[k].name);
-          current = await dressOne(current, pieces[k]);
+        // FASHN dresses one garment at a time, each result feeding the next.
+        // Its clothing try-on covers tops, bottoms, layers and dresses, so shoes, bags, belts and jewellery are left out.
+        const garments = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(p.category) === -1);
+        const skipped = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(p.category) !== -1);
+        if (garments.length === 0) {
+          const err = new Error('FASHN only dresses clothes, so shoes, bags, belts and jewellery can\'t be shown on their own. Add a top or bottom, or switch to a Gemini key, which handles them.');
+          throw err;
+        }
+        for (let k = 0; k < garments.length; k++) {
+          setProgressText('Piece ' + (k + 1) + ' of ' + garments.length + ': ' + garments[k].name);
+          current = await dressOne(current, garments[k]);
+        }
+        if (skipped.length) {
+          setNotice('Dressed the clothes. FASHN leaves out ' + skipped.map(p => p.name).join(', ') + ', since it only does clothing. A Gemini key shows shoes, bags, belts and jewellery too.');
         }
       }
       setGeneratedImage(current);
@@ -183,8 +198,8 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
   const isWorn = (id) => wornIds.indexOf(id) !== -1;
 
   // Rail filter chips: only categories she actually has
-  const RAIL_LABELS = { top:'Tops', bottom:'Bottoms', outerwear:'Outerwear', headwear:'Hijabs', accessory:'Accessories' };
-  const railCats = ['all'].concat(Object.keys(RAIL_LABELS).filter(c => rack.some(i => i.category === c)));
+  const RAIL_LABELS = CATEGORIES.reduce((m, c) => { m[c.value] = c.plural; return m; }, {});
+  const railCats = ['all'].concat(CATEGORIES.map(c => c.value).filter(c => rack.some(i => i.category === c)));
   const railItems = railFilter === 'all' ? rack : rack.filter(i => i.category === railFilter);
   const collections = shopCollections(rack);
 

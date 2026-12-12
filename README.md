@@ -14,7 +14,8 @@ Deployed via Vercel. See the [live app](https://drape-fitting-room.vercel.app) *
 - **Fitting Room** — an arched mirror over a brass rail of your pieces: tap a piece to put it on or take it off, then Visualize. Styling toggles (tuck/untuck, open/close, hijab drape style)
 - **Showcase carousel** — pieces circle the mirror; opens for a saved look, a shop's collection (2+ pieces from one brand) or "Spin my rail". Swipe to spin, tap or drag a piece up onto the mirror to try it on
 - **AI Stylist** — contextual chat with Modest Mode filters and Hype Woman / Honest Editor personality modes
-- **Inclusive Mannequins** — standard + hijabi models in XS–XL
+- **Shop-window mannequins** — glossy plastic mannequins rendered in 3D, sizes S to 2XL, front and back
+- **Every kind of piece** — tops, bottoms, outerwear, hijabs and hats, belts, shoes, bags and accessories (jewellery, watches, sunglasses). Imports guess the category (English and Arabic words); uploads and screenshots ask what the piece is. One hijab, belt, pair of shoes and bag is worn at a time; tops, layers and jewellery can stack
 
 ## 🚀 Run Locally
 
@@ -41,8 +42,8 @@ node build.js
 template.html            # Page shell: fonts, design tokens, CDN scripts
 build.js                 # Rebuilds index.html from the sources below
 index.html               # Generated — the file Vercel serves
-mockData.js              # Mannequin list, AI responses
-mannequins/              # Drawn mannequin pictures (front/back) + the script that draws them
+mockData.js              # Mannequin list, categories + category guessing, AI responses
+mannequins/              # Mannequin pictures (front/back) + the Blender script that renders them
 UniversalRack.jsx        # Screen 1: Home / Rack (link import, uploads, category picker)
 Carousel.jsx             # Rotating showcase for saved looks and shop collections
 FittingRoom.jsx          # Screen 2: mirror + rail fitting room, try-on
@@ -88,9 +89,10 @@ higher quality at about $0.134 per look).
 
 ### Option B: FASHN
 A dedicated try-on model. Dresses one piece at a time, about $0.075 per piece, $7.50 minimum top-up.
+It does clothing only, so with FASHN the app dresses the clothes and says which shoes, bags, belts or jewellery it left out. Gemini places all of them.
 Create an API key in the FASHN app (API section), then add it in Vercel as `FASHN_API_KEY` the same way.
 
 Never put a key in the code or commit it. Without a key the app shows
 "Real try-on isn't switched on yet" instead of a result.
 
-The mannequins are plastic shop-window figures drawn for DRAPE (`mannequins/`, sizes S to 2XL, front and back; redraw them with `node mannequins/draw-mannequins.js`). Gemini is told to keep them as mannequins. FASHN is built for photos of people, so a mannequin may come out less well there; an uploaded full-length photo works with both.
+The mannequins are glossy shop-window figures made for DRAPE in Blender (`mannequins/`, sizes S to 2XL, front and back; re-render them with `mannequins/render-all.sh`, which needs the free `bpy` Python package). Gemini is told to keep them as mannequins. FASHN is built for photos of people, so a mannequin may come out less well there; an uploaded full-length photo works with both.

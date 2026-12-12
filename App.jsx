@@ -31,8 +31,10 @@ function App() {
   const handleAddItem = useCallback((item) => {
     setActiveOutfit(prev => {
       if (prev.some(i => i.id === item.id)) return prev;
-      showToast(item.name + ' added to your look!');
-      return [...prev, item];
+      const cat = CATEGORY_BY_VALUE[item.category];
+      const swapped = cat && cat.single ? prev.find(i => i.category === item.category) : null;
+      showToast(swapped ? item.name + ' swapped in for ' + swapped.name : item.name + ' added to your look!');
+      return [...(swapped ? prev.filter(i => i.id !== swapped.id) : prev), item];
     });
   }, [showToast]);
 
@@ -40,11 +42,13 @@ function App() {
     setActiveOutfit(prev => prev.filter(i => i.id !== id));
   }, []);
 
-  // Rail and showcase: tap a piece to put it on or take it off. Only one hijab at a time.
+  // Rail and showcase: tap a piece to put it on or take it off.
   const handleToggleWear = useCallback((item) => {
     setActiveOutfit(prev => {
       if (prev.some(i => i.id === item.id)) return prev.filter(i => i.id !== item.id);
-      const kept = item.category === 'headwear' ? prev.filter(i => i.category !== 'headwear') : prev;
+      // One hijab, one belt, one pair of shoes and one bag at a time; tops, layers and jewellery can stack
+      const cat = CATEGORY_BY_VALUE[item.category];
+      const kept = cat && cat.single ? prev.filter(i => i.category !== item.category) : prev;
       return [...kept, item];
     });
   }, []);
@@ -58,7 +62,7 @@ function App() {
     setCurrentScreen('fitting-room');
   }, []);
 
-  const handleImportScreenshot = useCallback(({ file, dataUrl }) => {
+  const handleImportScreenshot = useCallback(({ file, dataUrl, category }) => {
     // The dataUrl IS the image — use it directly so the item shows the real screenshot
     const name = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') || 'Screenshot Item';
     const newItem = {
@@ -66,8 +70,8 @@ function App() {
       name: name.charAt(0).toUpperCase() + name.slice(1),
       brand: 'From Screenshot',
       price: 'See original',
-      category: 'top',
-      styling_type: null,
+      category: category || 'top',
+      styling_type: stylingTypeFor(category),
       owned: false,
       imageUrl: dataUrl,
       sourceUrl: '',
@@ -106,7 +110,7 @@ function App() {
     showToast((fetchedItem ? fetchedItem.name : 'Item') + ' added from ' + domain + '! 🎉');
   }, [showToast]);
 
-  const handleUploadOwn = useCallback(({ file, dataUrl }) => {
+  const handleUploadOwn = useCallback(({ file, dataUrl, category }) => {
     // dataUrl is the photo itself, so the closet card shows the real picture
     const name = file ? file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') : 'My Item';
     const newItem = {
@@ -114,8 +118,8 @@ function App() {
       name: (name.charAt(0).toUpperCase() + name.slice(1)) || 'My Item',
       brand: 'My Closet',
       price: '$0',
-      category: 'top',
-      styling_type: null,
+      category: category || 'top',
+      styling_type: stylingTypeFor(category),
       owned: true,
       imageUrl: dataUrl,
       sourceUrl: '',

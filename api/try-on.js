@@ -9,9 +9,10 @@
 // GET  /api/try-on?provider=1                    → { provider: 'gemini' | 'fashn' | null }
 //
 // Gemini (whole outfit in one call, about $0.034 per look at 1K):
-// POST /api/try-on { modelImage, items:[{ imageUrl, name, category, prompt }] } → { status:'completed', imageUrl }
+// POST /api/try-on { modelImage, isMannequin, items:[{ imageUrl, name, category, prompt }] } → { status:'completed', imageUrl }
 //
-// FASHN (one garment per call; the app layers piece by piece, about $0.075 per piece):
+// FASHN (one garment per call; the app layers piece by piece, about $0.075 per piece; clothes only,
+// so the app leaves shoes, bags, belts and jewellery out when FASHN is the service):
 // POST /api/try-on { modelImage, productImage, prompt } → { id }
 // GET  /api/try-on?id=<id>                              → { status, imageUrl, error }
 //
@@ -22,7 +23,7 @@ const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const GEMINI_DEFAULT_MODEL = 'gemini-nano-banana-2.1';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-image';
 const MAX_PROMPT = 300;
-const MAX_ITEMS = 8;
+const MAX_ITEMS = 10;
 const MAX_IMAGE_BYTES = 7 * 1024 * 1024;
 
 function send(res, status, body) {
@@ -86,28 +87,41 @@ async function toInlineImage(src) {
   }
 }
 
+// What each kind of piece is, and where it goes on the body
+const KIND = {
+  top:       { kind: 'top' },
+  bottom:    { kind: 'bottom (skirt or trousers)' },
+  outerwear: { kind: 'outer layer (jacket, coat, cardigan or abaya)' },
+  headwear:  { kind: 'headscarf / hijab' },
+  belt:      { kind: 'belt', where: 'fasten it at the waist over the clothes, at the waistline it is designed for' },
+  shoes:     { kind: 'pair of shoes', where: 'put them on both feet in place of any shoes already there' },
+  bag:       { kind: 'bag', where: 'have it carried the way it is designed to be: on the shoulder, across the body or held in the hand' },
+  accessory: { kind: 'piece of jewellery or accessory', where: 'put it where it is normally worn (necklace at the neck, bracelet or watch at the wrist, sunglasses on the face, earrings at the ears); if a hijab covers that spot, leave it hidden' },
+};
+
 function geminiPrompt(items, isMannequin) {
   const lines = items.map((it, i) => {
-    const kind = it.category === 'headwear' ? 'headscarf / hijab' : (it.category || 'garment');
-    const how = it.prompt ? ': ' + it.prompt : '';
-    return 'Image ' + (i + 2) + ' is a ' + kind + ' called "' + String(it.name || '').slice(0, 80) + '"' + how + '.';
+    const k = KIND[it.category] || { kind: it.category || 'garment' };
+    const how = [k.where, it.prompt].filter(Boolean).join('; ');
+    return 'Image ' + (i + 2) + ' is a ' + k.kind + ' called "' + String(it.name || '').slice(0, 80) + '"' + (how ? ': ' + how : '') + '.';
   });
   if (isMannequin) {
     return [
-      'Virtual try-on. Image 1 is a plain plastic shop-window mannequin with a smooth, featureless head. Dress this exact mannequin in the garments shown in the other images.',
+      'Virtual try-on. Image 1 is a plain plastic shop-window mannequin with a smooth, featureless head. Dress this exact mannequin in the pieces shown in the other images.',
       ...lines,
       'Keep it a mannequin: do not add a face, skin, hair or any other human features. Keep its body shape and size, pose, stand, lighting and background exactly as in image 1.',
-      'Copy each garment\'s colour, pattern, fabric and cut faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab wrapped around the mannequin head.',
+      'Copy each piece\'s colour, pattern, material and shape faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab wrapped around the mannequin head, then the belt, shoes, bag and jewellery.',
+      'Show the whole mannequin from head to feet so shoes and bags are visible. If there are no shoes in the outfit, keep the feet as they are.',
       'Return one realistic, full-length product photo of the same mannequin wearing the outfit.',
     ].join('\n');
   }
   return [
-    'Virtual try-on. Image 1 is a photo of a real person. Dress this exact person in the garments shown in the other images.',
+    'Virtual try-on. Image 1 is a photo of a real person. Dress this exact person in the pieces shown in the other images.',
     ...lines,
     'Keep the person\'s face, identity, skin tone, body shape and size, hair (unless a hijab covers it), pose, hands, camera angle, lighting and background exactly as in image 1. Do not slim, reshape or beautify the body.',
-    'Copy each garment\'s colour, pattern, fabric and cut faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab.',
+    'Copy each piece\'s colour, pattern, material and shape faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab, then the belt, shoes, bag and jewellery.',
     'Keep the look modest: do not show more skin than in the original photo unless a garment clearly requires it.',
-    'Replace only the clothing the new garments cover; keep anything else the person is wearing.',
+    'Replace only what the new pieces cover (new shoes replace the old shoes, a new bag replaces any bag); keep anything else the person is wearing.',
     'Return one realistic, full-length photo of the same person wearing the outfit.',
   ].join('\n');
 }
@@ -129,13 +143,13 @@ async function geminiTryOn(key, body, res) {
   const { modelImage } = body;
   const items = Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : [];
   if (!okImage(modelImage) || items.length === 0 || !items.every(it => it && okImage(it.imageUrl))) {
-    return send(res, 400, { error: 'bad_image', message: 'A photo of you and at least one garment photo are needed.' });
+    return send(res, 400, { error: 'bad_image', message: 'A photo of you and at least one photo of a piece are needed.' });
   }
   let images;
   try {
     images = await Promise.all([modelImage, ...items.map(it => it.imageUrl)].map(toInlineImage));
   } catch (e) {
-    return send(res, 400, { error: 'bad_image', message: 'One of the garment photos could not be loaded. Try importing it again or uploading the photo.' });
+    return send(res, 400, { error: 'bad_image', message: 'One of the piece photos could not be loaded. Try importing it again or uploading the photo.' });
   }
   const clean = items.map(it => ({ name: it.name, category: it.category, prompt: String(it.prompt || '').slice(0, MAX_PROMPT) }));
   const parts = [{ text: geminiPrompt(clean, body.isMannequin === true) }, ...images];

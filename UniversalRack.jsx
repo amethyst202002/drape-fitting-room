@@ -33,50 +33,28 @@ function shrinkImage(file, maxSide) {
   });
 }
 
-// Categories offered when importing a product link
-const IMPORT_CATEGORIES = [
-  { value:'top',       label:'Top' },
-  { value:'bottom',    label:'Bottom' },
-  { value:'outerwear', label:'Outerwear' },
-  { value:'headwear',  label:'Headwear' },
-  { value:'accessory', label:'Accessory' },
-];
-
-// Best guess at a category from a product's title/type/tags (English + Arabic). The user can change it.
-function guessCategory(text) {
-  const t = String(text || '').toLowerCase();
-  const rules = [
-    ['headwear',  /hijab|scarf|shawl|turban|khimar|niqab|bonnet|underscarf|\bhat\b|\bcap\b|beanie|حجاب|طرح|شال|خمار|اسدال|بندانة|كاب|قبعة/],
-    ['outerwear', /jacket|coat|blazer|cardigan|kimono|parka|trench|gilet|\bvest\b|poncho|abaya|sweatshirt|hoodie|جاكيت|جاكت|معطف|بالطو|كارديجان|بليزر|كيمونو|عباي|هودي|سويت/],
-    ['bottom',    /skirt|trouser|pants|jeans|jean\b|legging|shorts|culotte|palazzo|جيب|جيبة|جيبه|تنور|بنطلون|بنطال|ليجن|شورت|جينز/],
-    ['accessory', /\bbag\b|handbag|tote|clutch|belt|necklace|earring|bracelet|\bring\b|watch|sunglass|wallet|jewel|شنط|شنطة|حقيبة|حزام|سلسلة|حلق|اسورة|خاتم|ساعة|نظارة|محفظة|اكسسوار/],
-    ['top',       /shirt|t-shirt|tee|blouse|top\b|tunic|sweater|jumper|polo|tank|camisole|long[- ]sleeve|dress|بلوز|قميص|شيميز|تيشيرت|تي شيرت|توب|تونيك|بلوفر|فستان/],
-  ];
-  // Order matters: a "denim jacket" should be outerwear, not a bottom, so jackets/scarves are checked first
-  for (const [cat, re] of rules) if (re.test(t)) return cat;
-  return 'top';
-}
-
 function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist }) {
   const collections = shopCollections(rack);
-  const [activeFilter, setActiveFilter] = useState('All');
+  const [chosenFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
   const [importStep, setImportStep] = useState(0);
   const [importUrl, setImportUrl] = useState('');
   const [importedItem, setImportedItem] = useState(null);
+  const [pendingPhoto, setPendingPhoto] = useState(null);   // an uploaded photo waiting for "what is it?"
   const fileInputRef = useRef(null);
   const screenshotInputRef = useRef(null);
 
-  const filters = ['All','Tops','Bottoms','Outerwear','Headwear','My Closet'];
+  // Filter tabs: All, then each category that's on the rack, then My Closet
+  const filters = ['All'].concat(CATEGORIES.filter(c => rack.some(i => i.category === c.value)).map(c => c.plural), ['My Closet']);
+
+  // If the last piece of a category is removed, its tab goes away, so fall back to All
+  const activeFilter = filters.indexOf(chosenFilter) !== -1 ? chosenFilter : 'All';
 
   const filteredRack = rack.filter(item => {
     if (activeFilter === 'All') return true;
-    if (activeFilter === 'Tops') return item.category === 'top';
-    if (activeFilter === 'Bottoms') return item.category === 'bottom';
-    if (activeFilter === 'Outerwear') return item.category === 'outerwear';
-    if (activeFilter === 'Headwear') return item.category === 'headwear';
     if (activeFilter === 'My Closet') return item.owned === true;
-    return true;
+    const cat = CATEGORIES.find(c => c.plural === activeFilter);
+    return cat ? item.category === cat.value : true;
   });
 
   const isInOutfit = (id) => activeOutfit.some(i => i.id === id);
@@ -136,6 +114,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     setImportStep(2);
   };
 
+  const addPendingPhoto = () => {
+    if (!pendingPhoto) return;
+    const { kind, file, dataUrl, category } = pendingPhoto;
+    if (kind === 'own') onUploadOwn({ file, dataUrl, category });
+    else onImportScreenshot({ file, dataUrl, category });
+    setPendingPhoto(null);
+  };
+
   const handleAddFromModal = () => {
     if (importedItem) {
       onImportUrl(importUrl, importedItem);
@@ -152,14 +138,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     // Read the photo so the closet card shows the real picture
-    shrinkImage(file).then(dataUrl => { if (dataUrl) onUploadOwn({ file, dataUrl }); });
+    shrinkImage(file).then(dataUrl => { if (dataUrl) setPendingPhoto({ kind:'own', file, dataUrl, category: guessCategory(file.name) }); });
     e.target.value = '';
   };
 
   const handleScreenshotChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    shrinkImage(file).then(dataUrl => { if (dataUrl) onImportScreenshot({ file, dataUrl }); });
+    shrinkImage(file).then(dataUrl => { if (dataUrl) setPendingPhoto({ kind:'screenshot', file, dataUrl, category: guessCategory(file.name) }); });
     // reset input so same file can be re-selected
     e.target.value = '';
   };
@@ -391,7 +377,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                 </div>
                 <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'8px' }}>Category</div>
                 <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
-                  {IMPORT_CATEGORIES.map(c => (
+                  {CATEGORIES.map(c => (
                     <button
                       key={c.value}
                       onClick={() => setImportedItem(prev => ({ ...prev, category: c.value }))}
@@ -412,6 +398,40 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                 </button>
               </>
             )}
+          </div>
+        </div>
+      )}
+      {/* What is this photo? Asked after Upload My Own or a screenshot, so shoes, bags and belts land in the right place */}
+      {pendingPhoto && (
+        <div style={s.overlay} onClick={() => setPendingPhoto(null)}>
+          <div style={s.sheet} onClick={e => e.stopPropagation()}>
+            <div style={s.handle} />
+            <div style={s.sheetTitle}>What is this?</div>
+            <div style={s.parsedCard}>
+              <img src={pendingPhoto.dataUrl} alt="Your photo" style={s.parsedImg} />
+              <div style={{ color:'var(--color-text-muted)', fontSize:'0.85rem' }}>
+                {pendingPhoto.kind === 'own' ? 'Going into My Closet.' : 'Going onto your rack.'} Pick what it is so it hangs in the right spot.
+              </div>
+            </div>
+            <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
+              {CATEGORIES.map(c => (
+                <button
+                  key={c.value}
+                  aria-pressed={pendingPhoto.category === c.value}
+                  onClick={() => setPendingPhoto(prev => ({ ...prev, category: c.value }))}
+                  style={{
+                    padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
+                    border: pendingPhoto.category === c.value ? 'none' : '1px solid var(--color-border)',
+                    background: pendingPhoto.category === c.value ? 'var(--color-sage)' : 'var(--color-surface)',
+                    color: pendingPhoto.category === c.value ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
+                  }}
+                >{c.label}</button>
+              ))}
+            </div>
+            <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={addPendingPhoto}>
+              {pendingPhoto.kind === 'own' ? 'Add to My Closet' : 'Add to Rack'}
+            </button>
+            <button style={{ ...s.outlineBtn }} onClick={() => setPendingPhoto(null)}>Cancel</button>
           </div>
         </div>
       )}

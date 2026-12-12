@@ -10,7 +10,7 @@ const MOCK_RACK = [];
 // Starts empty: users add their own clothes with Upload My Own
 const MOCK_CLOSET = [];
 
-// Plastic shop-window mannequins, drawn for DRAPE (see mannequins/draw-mannequins.js). Front and back views.
+// Glossy shop-window mannequins rendered in 3D for DRAPE (see mannequins/make_mannequin.py). Front and back views.
 // Their smooth heads have no hair, so hijabs drape on them naturally.
 const MOCK_MANNEQUINS = [
   { id:'man-s',   label:'Petite',  size:'S',   isMannequin:true, imageUrl:'/mannequins/s-front.jpg',   backImageUrl:'/mannequins/s-back.jpg' },
@@ -19,6 +19,39 @@ const MOCK_MANNEQUINS = [
   { id:'man-xl',  label:'Plus',    size:'XL',  isMannequin:true, imageUrl:'/mannequins/xl-front.jpg',  backImageUrl:'/mannequins/xl-back.jpg' },
   { id:'man-2xl', label:'Plus',    size:'2XL', isMannequin:true, imageUrl:'/mannequins/2xl-front.jpg', backImageUrl:'/mannequins/2xl-back.jpg' },
 ];
+
+// Every kind of piece DRAPE knows. "single" = only one worn at a time. "layer" = the order pieces go on.
+const CATEGORIES = [
+  { value:'top',       label:'Top',       plural:'Tops',        layer:1 },
+  { value:'bottom',    label:'Bottom',    plural:'Bottoms',     layer:0 },
+  { value:'outerwear', label:'Outerwear', plural:'Outerwear',   layer:2 },
+  { value:'headwear',  label:'Hijab / hat', plural:'Hijabs & hats', layer:3, single:true },
+  { value:'belt',      label:'Belt',      plural:'Belts',       layer:4, single:true },
+  { value:'shoes',     label:'Shoes',     plural:'Shoes',       layer:5, single:true },
+  { value:'bag',       label:'Bag',       plural:'Bags',        layer:6, single:true },
+  { value:'accessory', label:'Accessory', plural:'Accessories', layer:7 },
+];
+const CATEGORY_BY_VALUE = CATEGORIES.reduce((m, c) => { m[c.value] = c; return m; }, {});
+// Clothes go on the body; shoes, bags, belts and jewellery are add-ons
+const ADD_ON_CATEGORIES = ['belt', 'shoes', 'bag', 'accessory'];
+
+// Best guess at a category from a product's title/type/tags or a file name (English + Arabic). The user can change it.
+function guessCategory(text, fallback) {
+  const t = String(text || '').toLowerCase();
+  const rules = [
+    ['headwear',  /hijab|scarf|shawl|turban|khimar|niqab|bonnet|underscarf|\bhats?\b|\bcaps?\b|beanie|حجاب|طرح|شال|خمار|اسدال|بندانة|كاب|قبعة/],
+    ['shoes',     /\bshoes?\b|sneakers?|\bheels?\b|\bboots?\b|booties|sandals?|loafers?|\bflats\b|\bpumps?\b|\bmules?\b|slippers?|trainers|espadrilles?|oxfords|stilettos?|slingbacks?|حذاء|احذية|أحذية|جزمة|جزم|كوتشي|كوتشى|صندل|شبشب|سليبر|هاف بوت|بوت\b/],
+    ['bag',       /\bbags?\b|handbags?|\btotes?\b|clutch|\bpurses?\b|backpacks?|crossbody|satchels?|\bwallets?\b|شنط|شنطة|شنطه|حقيبة|حقائب|كلتش|محفظة|باك باك/],
+    ['outerwear', /jacket|coat|blazer|cardigan|kimono|parka|trench|gilet|\bvest\b|poncho|abaya|sweatshirt|hoodie|جاكيت|جاكت|معطف|بالطو|كارديجان|بليزر|كيمونو|عباي|هودي|سويت/],
+    ['bottom',    /skirt|trouser|pants|jeans|jean\b|legging|shorts|culotte|palazzo|جيب|جيبة|جيبه|تنور|بنطلون|بنطال|ليجن|شورت|جينز/],
+    ['belt',      /\bbelts?\b|حزام|احزمة|أحزمة/],
+    ['accessory', /necklace|earrings?|bracelets?|\brings?\b|\bwatch(es)?\b|sunglass|jewel|brooch|anklet|pendant|bangle|hair ?clip|scrunchie|سلسلة|سلسله|حلق|اسورة|أسورة|انسيال|خاتم|ساعة|نظارة|اكسسوار|إكسسوار|مجوهرات|بروش/],
+    ['top',       /shirt|t-shirt|tee|blouse|top\b|tunic|sweater|jumper|polo|tank|camisole|long[- ]sleeve|dress|بلوز|قميص|شيميز|تيشيرت|تي شيرت|توب|تونيك|بلوفر|فستان/],
+  ];
+  // Order matters: a "denim jacket" is outerwear, a "belt bag" is a bag, "ankle boots" are shoes
+  for (const [cat, re] of rules) if (re.test(t)) return cat;
+  return fallback || 'top';
+}
 
 const INITIAL_STATE = {
   universalRack: MOCK_RACK,
@@ -31,35 +64,35 @@ const INITIAL_STATE = {
 const MOCK_AI_RESPONSES = {
   blazer: {
     text: "This blazer is a powerhouse piece! Here are pieces that complement its structure perfectly.",
-    recommendations: ['bottom', 'top'],
+    recommendations: ['bottom', 'top', 'belt', 'shoes'],
     modesty_params: "Ankle-length hemlines, High necklines \u2265 collarbone, Opaque fabric weight >180gsm",
     hype: "OBSESSED with this blazer combo \u2014 structured elegance is EVERYTHING right now! \uD83D\uDD25",
     honest: "The structured blazer works best with high-waisted wide-leg trousers to balance the volume proportions."
   },
   eid: {
     text: "For Eid, let\u2019s go festive yet refined. These pieces will make you radiant.",
-    recommendations: ['headwear', 'top', 'bottom'],
+    recommendations: ['headwear', 'top', 'bottom', 'bag', 'accessory'],
     modesty_params: "Full coverage required, Celebratory palette, No sheer or clingy fabrics, Loose silhouette",
     hype: "Eid look INCOMING! You are going to be absolutely radiant! \u2728\uD83C\uDF19",
     honest: "These selections balance occasion-appropriate modesty with a refined festive aesthetic."
   },
   neutral: {
     text: "A tonal neutral palette is the foundation of a timeless, versatile wardrobe.",
-    recommendations: ['bottom', 'top', 'accessory'],
+    recommendations: ['bottom', 'top', 'shoes', 'bag', 'accessory'],
     modesty_params: "Muted tones only, Layerable pieces, Versatile loose silhouettes",
     hype: "Neutral queen energy is UNMATCHED! This tonal combo is absolutely chef\u2019s kiss! \uD83E\uDD0C",
     honest: "Neutral tones build a versatile capsule that pairs with almost everything. Classic and always appropriate."
   },
   modest: {
     text: "Here are my top modest fashion picks from your rack \u2014 coverage and style in perfect harmony.",
-    recommendations: ['bottom', 'outerwear', 'headwear'],
+    recommendations: ['bottom', 'outerwear', 'headwear', 'shoes'],
     modesty_params: "Head-to-toe coverage, Loose silhouette, Opaque fabrics only, Minimum ankle-length hemlines",
     hype: "Modesty is a WHOLE vibe and these pieces serve it FULLY! \uD83C\uDF3F",
     honest: "These pieces meet comprehensive modest fashion criteria across fit, coverage, length, and fabric opacity."
   },
   default: {
     text: "Here\u2019s a great starting point based on your current rack.",
-    recommendations: ['top', 'bottom'],
+    recommendations: ['top', 'bottom', 'shoes'],
     modesty_params: "General modesty filters active",
     hype: "So many amazing options here \u2014 let\u2019s build something truly special! \uD83D\uDCAB",
     honest: "Here is a balanced suggestion that works across most occasions and body types."
@@ -104,50 +137,28 @@ function shrinkImage(file, maxSide) {
   });
 }
 
-// Categories offered when importing a product link
-const IMPORT_CATEGORIES = [
-  { value:'top',       label:'Top' },
-  { value:'bottom',    label:'Bottom' },
-  { value:'outerwear', label:'Outerwear' },
-  { value:'headwear',  label:'Headwear' },
-  { value:'accessory', label:'Accessory' },
-];
-
-// Best guess at a category from a product's title/type/tags (English + Arabic). The user can change it.
-function guessCategory(text) {
-  const t = String(text || '').toLowerCase();
-  const rules = [
-    ['headwear',  /hijab|scarf|shawl|turban|khimar|niqab|bonnet|underscarf|\bhat\b|\bcap\b|beanie|حجاب|طرح|شال|خمار|اسدال|بندانة|كاب|قبعة/],
-    ['outerwear', /jacket|coat|blazer|cardigan|kimono|parka|trench|gilet|\bvest\b|poncho|abaya|sweatshirt|hoodie|جاكيت|جاكت|معطف|بالطو|كارديجان|بليزر|كيمونو|عباي|هودي|سويت/],
-    ['bottom',    /skirt|trouser|pants|jeans|jean\b|legging|shorts|culotte|palazzo|جيب|جيبة|جيبه|تنور|بنطلون|بنطال|ليجن|شورت|جينز/],
-    ['accessory', /\bbag\b|handbag|tote|clutch|belt|necklace|earring|bracelet|\bring\b|watch|sunglass|wallet|jewel|شنط|شنطة|حقيبة|حزام|سلسلة|حلق|اسورة|خاتم|ساعة|نظارة|محفظة|اكسسوار/],
-    ['top',       /shirt|t-shirt|tee|blouse|top\b|tunic|sweater|jumper|polo|tank|camisole|long[- ]sleeve|dress|بلوز|قميص|شيميز|تيشيرت|تي شيرت|توب|تونيك|بلوفر|فستان/],
-  ];
-  // Order matters: a "denim jacket" should be outerwear, not a bottom, so jackets/scarves are checked first
-  for (const [cat, re] of rules) if (re.test(t)) return cat;
-  return 'top';
-}
-
 function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist }) {
   const collections = shopCollections(rack);
-  const [activeFilter, setActiveFilter] = useState('All');
+  const [chosenFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
   const [importStep, setImportStep] = useState(0);
   const [importUrl, setImportUrl] = useState('');
   const [importedItem, setImportedItem] = useState(null);
+  const [pendingPhoto, setPendingPhoto] = useState(null);   // an uploaded photo waiting for "what is it?"
   const fileInputRef = useRef(null);
   const screenshotInputRef = useRef(null);
 
-  const filters = ['All','Tops','Bottoms','Outerwear','Headwear','My Closet'];
+  // Filter tabs: All, then each category that's on the rack, then My Closet
+  const filters = ['All'].concat(CATEGORIES.filter(c => rack.some(i => i.category === c.value)).map(c => c.plural), ['My Closet']);
+
+  // If the last piece of a category is removed, its tab goes away, so fall back to All
+  const activeFilter = filters.indexOf(chosenFilter) !== -1 ? chosenFilter : 'All';
 
   const filteredRack = rack.filter(item => {
     if (activeFilter === 'All') return true;
-    if (activeFilter === 'Tops') return item.category === 'top';
-    if (activeFilter === 'Bottoms') return item.category === 'bottom';
-    if (activeFilter === 'Outerwear') return item.category === 'outerwear';
-    if (activeFilter === 'Headwear') return item.category === 'headwear';
     if (activeFilter === 'My Closet') return item.owned === true;
-    return true;
+    const cat = CATEGORIES.find(c => c.plural === activeFilter);
+    return cat ? item.category === cat.value : true;
   });
 
   const isInOutfit = (id) => activeOutfit.some(i => i.id === id);
@@ -207,6 +218,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     setImportStep(2);
   };
 
+  const addPendingPhoto = () => {
+    if (!pendingPhoto) return;
+    const { kind, file, dataUrl, category } = pendingPhoto;
+    if (kind === 'own') onUploadOwn({ file, dataUrl, category });
+    else onImportScreenshot({ file, dataUrl, category });
+    setPendingPhoto(null);
+  };
+
   const handleAddFromModal = () => {
     if (importedItem) {
       onImportUrl(importUrl, importedItem);
@@ -223,14 +242,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     // Read the photo so the closet card shows the real picture
-    shrinkImage(file).then(dataUrl => { if (dataUrl) onUploadOwn({ file, dataUrl }); });
+    shrinkImage(file).then(dataUrl => { if (dataUrl) setPendingPhoto({ kind:'own', file, dataUrl, category: guessCategory(file.name) }); });
     e.target.value = '';
   };
 
   const handleScreenshotChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    shrinkImage(file).then(dataUrl => { if (dataUrl) onImportScreenshot({ file, dataUrl }); });
+    shrinkImage(file).then(dataUrl => { if (dataUrl) setPendingPhoto({ kind:'screenshot', file, dataUrl, category: guessCategory(file.name) }); });
     // reset input so same file can be re-selected
     e.target.value = '';
   };
@@ -462,7 +481,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                 </div>
                 <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'8px' }}>Category</div>
                 <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
-                  {IMPORT_CATEGORIES.map(c => (
+                  {CATEGORIES.map(c => (
                     <button
                       key={c.value}
                       onClick={() => setImportedItem(prev => ({ ...prev, category: c.value }))}
@@ -483,6 +502,40 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                 </button>
               </>
             )}
+          </div>
+        </div>
+      )}
+      {/* What is this photo? Asked after Upload My Own or a screenshot, so shoes, bags and belts land in the right place */}
+      {pendingPhoto && (
+        <div style={s.overlay} onClick={() => setPendingPhoto(null)}>
+          <div style={s.sheet} onClick={e => e.stopPropagation()}>
+            <div style={s.handle} />
+            <div style={s.sheetTitle}>What is this?</div>
+            <div style={s.parsedCard}>
+              <img src={pendingPhoto.dataUrl} alt="Your photo" style={s.parsedImg} />
+              <div style={{ color:'var(--color-text-muted)', fontSize:'0.85rem' }}>
+                {pendingPhoto.kind === 'own' ? 'Going into My Closet.' : 'Going onto your rack.'} Pick what it is so it hangs in the right spot.
+              </div>
+            </div>
+            <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
+              {CATEGORIES.map(c => (
+                <button
+                  key={c.value}
+                  aria-pressed={pendingPhoto.category === c.value}
+                  onClick={() => setPendingPhoto(prev => ({ ...prev, category: c.value }))}
+                  style={{
+                    padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
+                    border: pendingPhoto.category === c.value ? 'none' : '1px solid var(--color-border)',
+                    background: pendingPhoto.category === c.value ? 'var(--color-sage)' : 'var(--color-surface)',
+                    color: pendingPhoto.category === c.value ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
+                  }}
+                >{c.label}</button>
+              ))}
+            </div>
+            <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={addPendingPhoto}>
+              {pendingPhoto.kind === 'own' ? 'Add to My Closet' : 'Add to Rack'}
+            </button>
+            <button style={{ ...s.outlineBtn }} onClick={() => setPendingPhoto(null)}>Cancel</button>
           </div>
         </div>
       )}
@@ -733,11 +786,12 @@ const LOADING_MSGS = [
   'Revealing your look...',
 ];
 
-// Order pieces so layers go on in a sensible sequence: bottoms, tops, outer layers, then hijab/accessories
+// Order pieces so layers go on in a sensible sequence: bottoms, tops, outer layers, hijab, then belt, shoes, bag and jewellery
 function orderForLayering(items) {
-  const rank = { bottom:0, top:1, outerwear:2, headwear:3, accessory:4 };
-  return [...items].sort((a, b) => (rank[a.category] ?? 1) - (rank[b.category] ?? 1));
+  const rank = (it) => (CATEGORY_BY_VALUE[it.category] ? CATEGORY_BY_VALUE[it.category].layer : 1);
+  return [...items].sort((a, b) => rank(a) - rank(b));
 }
+const MAX_LOOK_PIECES = 10;
 
 // Turn the styling toggles into instructions for the try-on service
 function tryOnPrompt(item, opts) {
@@ -821,6 +875,10 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
       return;
     }
     const pieces = orderForLayering(activeOutfit);
+    if (pieces.length > MAX_LOOK_PIECES) {
+      setNotice('That\'s ' + pieces.length + ' pieces. Try-on can dress up to ' + MAX_LOOK_PIECES + ' at once, so take a few off and try again.');
+      return;
+    }
     setIsLoading(true);
     setLoadingStep(0);
     setGeneratedImage(null);
@@ -856,10 +914,20 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         }
         current = d.imageUrl;
       } else {
-        // FASHN dresses one piece at a time, each result feeding the next
-        for (let k = 0; k < pieces.length; k++) {
-          setProgressText('Piece ' + (k + 1) + ' of ' + pieces.length + ': ' + pieces[k].name);
-          current = await dressOne(current, pieces[k]);
+        // FASHN dresses one garment at a time, each result feeding the next.
+        // Its clothing try-on covers tops, bottoms, layers and dresses, so shoes, bags, belts and jewellery are left out.
+        const garments = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(p.category) === -1);
+        const skipped = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(p.category) !== -1);
+        if (garments.length === 0) {
+          const err = new Error('FASHN only dresses clothes, so shoes, bags, belts and jewellery can\'t be shown on their own. Add a top or bottom, or switch to a Gemini key, which handles them.');
+          throw err;
+        }
+        for (let k = 0; k < garments.length; k++) {
+          setProgressText('Piece ' + (k + 1) + ' of ' + garments.length + ': ' + garments[k].name);
+          current = await dressOne(current, garments[k]);
+        }
+        if (skipped.length) {
+          setNotice('Dressed the clothes. FASHN leaves out ' + skipped.map(p => p.name).join(', ') + ', since it only does clothing. A Gemini key shows shoes, bags, belts and jewellery too.');
         }
       }
       setGeneratedImage(current);
@@ -906,8 +974,8 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
   const isWorn = (id) => wornIds.indexOf(id) !== -1;
 
   // Rail filter chips: only categories she actually has
-  const RAIL_LABELS = { top:'Tops', bottom:'Bottoms', outerwear:'Outerwear', headwear:'Hijabs', accessory:'Accessories' };
-  const railCats = ['all'].concat(Object.keys(RAIL_LABELS).filter(c => rack.some(i => i.category === c)));
+  const RAIL_LABELS = CATEGORIES.reduce((m, c) => { m[c.value] = c.plural; return m; }, {});
+  const railCats = ['all'].concat(CATEGORIES.map(c => c.value).filter(c => rack.some(i => i.category === c)));
   const railItems = railFilter === 'all' ? rack : rack.filter(i => i.category === railFilter);
   const collections = shopCollections(rack);
 
@@ -1529,8 +1597,10 @@ function App() {
   const handleAddItem = useCallback((item) => {
     setActiveOutfit(prev => {
       if (prev.some(i => i.id === item.id)) return prev;
-      showToast(item.name + ' added to your look!');
-      return [...prev, item];
+      const cat = CATEGORY_BY_VALUE[item.category];
+      const swapped = cat && cat.single ? prev.find(i => i.category === item.category) : null;
+      showToast(swapped ? item.name + ' swapped in for ' + swapped.name : item.name + ' added to your look!');
+      return [...(swapped ? prev.filter(i => i.id !== swapped.id) : prev), item];
     });
   }, [showToast]);
 
@@ -1538,11 +1608,13 @@ function App() {
     setActiveOutfit(prev => prev.filter(i => i.id !== id));
   }, []);
 
-  // Rail and showcase: tap a piece to put it on or take it off. Only one hijab at a time.
+  // Rail and showcase: tap a piece to put it on or take it off.
   const handleToggleWear = useCallback((item) => {
     setActiveOutfit(prev => {
       if (prev.some(i => i.id === item.id)) return prev.filter(i => i.id !== item.id);
-      const kept = item.category === 'headwear' ? prev.filter(i => i.category !== 'headwear') : prev;
+      // One hijab, one belt, one pair of shoes and one bag at a time; tops, layers and jewellery can stack
+      const cat = CATEGORY_BY_VALUE[item.category];
+      const kept = cat && cat.single ? prev.filter(i => i.category !== item.category) : prev;
       return [...kept, item];
     });
   }, []);
@@ -1556,7 +1628,7 @@ function App() {
     setCurrentScreen('fitting-room');
   }, []);
 
-  const handleImportScreenshot = useCallback(({ file, dataUrl }) => {
+  const handleImportScreenshot = useCallback(({ file, dataUrl, category }) => {
     // The dataUrl IS the image — use it directly so the item shows the real screenshot
     const name = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') || 'Screenshot Item';
     const newItem = {
@@ -1564,8 +1636,8 @@ function App() {
       name: name.charAt(0).toUpperCase() + name.slice(1),
       brand: 'From Screenshot',
       price: 'See original',
-      category: 'top',
-      styling_type: null,
+      category: category || 'top',
+      styling_type: stylingTypeFor(category),
       owned: false,
       imageUrl: dataUrl,
       sourceUrl: '',
@@ -1604,7 +1676,7 @@ function App() {
     showToast((fetchedItem ? fetchedItem.name : 'Item') + ' added from ' + domain + '! 🎉');
   }, [showToast]);
 
-  const handleUploadOwn = useCallback(({ file, dataUrl }) => {
+  const handleUploadOwn = useCallback(({ file, dataUrl, category }) => {
     // dataUrl is the photo itself, so the closet card shows the real picture
     const name = file ? file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') : 'My Item';
     const newItem = {
@@ -1612,8 +1684,8 @@ function App() {
       name: (name.charAt(0).toUpperCase() + name.slice(1)) || 'My Item',
       brand: 'My Closet',
       price: '$0',
-      category: 'top',
-      styling_type: null,
+      category: category || 'top',
+      styling_type: stylingTypeFor(category),
       owned: true,
       imageUrl: dataUrl,
       sourceUrl: '',

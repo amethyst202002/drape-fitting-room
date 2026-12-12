@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const ORDER = ['mockData.js', 'UniversalRack.jsx', 'FittingRoom.jsx', 'AIStylist.jsx', 'App.jsx'];
+const ORDER = ['mockData.js', 'UniversalRack.jsx', 'Carousel.jsx', 'FittingRoom.jsx', 'AIStylist.jsx', 'App.jsx'];
 const HEADER = 'const { useState, useEffect, useRef, useCallback, useMemo } = React;';
 const FOOTER = "ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));";
 

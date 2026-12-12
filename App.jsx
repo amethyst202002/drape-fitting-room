@@ -20,6 +20,7 @@ function App() {
   const [isStylistOpen, setIsStylistOpen]  = useState(false);
   const [stylingOptions, setStylingOptions] = useState({});
   const [toasts, setToasts]                = useState([]);
+  const [pendingCollection, setPendingCollection] = useState(null);
 
   const showToast = useCallback((message) => {
     const id = Date.now() + Math.random();
@@ -37,6 +38,24 @@ function App() {
 
   const handleRemoveItem = useCallback((id) => {
     setActiveOutfit(prev => prev.filter(i => i.id !== id));
+  }, []);
+
+  // Rail and showcase: tap a piece to put it on or take it off. Only one hijab at a time.
+  const handleToggleWear = useCallback((item) => {
+    setActiveOutfit(prev => {
+      if (prev.some(i => i.id === item.id)) return prev.filter(i => i.id !== item.id);
+      const kept = item.category === 'headwear' ? prev.filter(i => i.category !== 'headwear') : prev;
+      return [...kept, item];
+    });
+  }, []);
+
+  const handleSetOutfit = useCallback((items) => {
+    setActiveOutfit((items || []).filter(Boolean));
+  }, []);
+
+  const handleOpenCollection = useCallback((brand) => {
+    setPendingCollection(brand);
+    setCurrentScreen('fitting-room');
   }, []);
 
   const handleImportScreenshot = useCallback(({ file, dataUrl }) => {
@@ -125,6 +144,7 @@ function App() {
       timestamp: new Date().toISOString(),
       imageUrl,
       items: worn.map(i => i.id),
+      pieces: worn,
       label: worn.length === 1 ? worn[0].name : 'Look with ' + worn.length + ' pieces',
     };
     setGenerations(prev => [newGen, ...prev]);
@@ -150,12 +170,14 @@ function App() {
           onImportScreenshot={handleImportScreenshot}
           onUploadOwn={handleUploadOwn}
           onOpenFittingRoom={() => setCurrentScreen('fitting-room')}
+          onOpenCollection={handleOpenCollection}
           onOpenStylist={() => setIsStylistOpen(true)}
         />
       )}
 
       {currentScreen === 'fitting-room' && (
         <FittingRoom
+          rack={combinedRack}
           activeOutfit={activeOutfit}
           modelConfig={modelConfig}
           generations={generations}
@@ -164,6 +186,10 @@ function App() {
           onUpdateStylingOption={handleUpdateStylingOption}
           onVisualize={handleVisualize}
           onRemoveItem={handleRemoveItem}
+          onToggleWear={handleToggleWear}
+          onSetOutfit={handleSetOutfit}
+          initialCollection={pendingCollection}
+          onCollectionOpened={() => setPendingCollection(null)}
           onShopLook={handleShopLook}
           onBack={() => setCurrentScreen('rack')}
           onOpenStylist={() => setIsStylistOpen(true)}
@@ -183,14 +209,14 @@ function App() {
       {/* Bottom Nav */}
       <div style={{ position:'fixed', bottom:0, left:0, right:0, maxWidth:'430px', margin:'0 auto', height:'56px', background:'var(--color-surface)', borderTop:'1px solid var(--color-border)', display:'flex', zIndex:50, fontFamily:'var(--font-body)' }}>
         {[
-          { icon:'🏠', label:'Rack', screen:'rack', disabled:false, action: () => setCurrentScreen('rack') },
-          { icon:'👗', label:'Try On', screen:'fitting-room', disabled: activeOutfit.length === 0, action: () => { if (activeOutfit.length > 0) setCurrentScreen('fitting-room'); } },
+          { icon:'⌂', label:'Rack', screen:'rack', disabled:false, action: () => setCurrentScreen('rack') },
+          { icon:'◠', label:'Fitting Room', screen:'fitting-room', disabled:false, action: () => setCurrentScreen('fitting-room') },
           { icon:'✦', label:'Stylist', screen:null, disabled:false, action: () => setIsStylistOpen(true), isDisplay:true },
         ].map(tab => {
           const isActive = tab.screen ? currentScreen === tab.screen : isStylistOpen;
           return (
             <button key={tab.label} onClick={tab.action}
-              style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'2px', border:'none', background:'none', cursor: tab.disabled ? 'not-allowed' : 'pointer', opacity: tab.disabled ? 0.4 : 1, color: isActive ? 'var(--color-sage)' : 'var(--color-text-muted)', transition:'var(--transition)' }}>
+              style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'2px', border:'none', background:'none', cursor: tab.disabled ? 'not-allowed' : 'pointer', opacity: tab.disabled ? 0.4 : 1, color: isActive ? 'var(--color-gold)' : 'var(--color-text-muted)', transition:'var(--transition)' }}>
               <span style={{ fontSize: tab.isDisplay ? '1.1rem' : '1.3rem', fontFamily: tab.isDisplay ? 'var(--font-display)' : 'inherit', lineHeight:1 }}>{tab.icon}</span>
               <span style={{ fontSize:'0.62rem', fontWeight: isActive ? 600 : 400, letterSpacing:'0.03em' }}>{tab.label}</span>
             </button>
@@ -201,7 +227,7 @@ function App() {
       {/* Toast Notifications */}
       <div style={{ position:'fixed', top:'16px', left:'50%', transform:'translateX(-50%)', zIndex:300, display:'flex', flexDirection:'column', gap:'8px', alignItems:'center', pointerEvents:'none', width:'max-content', maxWidth:'360px' }}>
         {toasts.map(toast => (
-          <div key={toast.id} style={{ background:'var(--color-cta)', color:'white', padding:'10px 20px', borderRadius:'var(--radius-pill)', fontSize:'0.85rem', boxShadow:'var(--shadow-md)', whiteSpace:'nowrap', animation:'slideDown 0.3s ease', fontFamily:'var(--font-body)' }}>
+          <div key={toast.id} style={{ background:'var(--color-cta)', color:'var(--color-on-accent)', padding:'10px 20px', borderRadius:'var(--radius-pill)', fontSize:'0.85rem', boxShadow:'var(--shadow-md)', whiteSpace:'nowrap', animation:'slideDown 0.3s ease', fontFamily:'var(--font-body)' }}>
             {toast.message}
           </div>
         ))}

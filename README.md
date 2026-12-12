@@ -11,7 +11,8 @@ Deployed via Vercel. See the [live app](https://drape-fitting-room.vercel.app) *
 ## ✨ Features
 
 - **Universal Rack** — import from any e-commerce URL, upload from your closet, or **take/upload a screenshot** from any website
-- **Fitting Room** — dynamic styling toggles (tuck/untuck, open/close, hijab drape style), AI visualization
+- **Fitting Room** — an arched mirror over a brass rail of your pieces: tap a piece to put it on or take it off, then Visualize. Styling toggles (tuck/untuck, open/close, hijab drape style)
+- **Showcase carousel** — pieces circle the mirror; opens for a saved look, a shop's collection (2+ pieces from one brand) or "Spin my rail". Swipe to spin, tap or drag a piece up onto the mirror to try it on
 - **AI Stylist** — contextual chat with Modest Mode filters and Hype Woman / Honest Editor personality modes
 - **Inclusive Mannequins** — standard + hijabi models in XS–XL
 
@@ -32,7 +33,7 @@ npx vercel dev
 node build.js
 ```
 
-`build.js` merges `mockData.js`, `UniversalRack.jsx`, `FittingRoom.jsx`, `AIStylist.jsx` and `App.jsx` into one script inside `template.html`, with a single `React` hooks line at the top. Don't put `import`/`export` or your own `const { ... } = React;` lines in the sources.
+`build.js` merges `mockData.js`, `UniversalRack.jsx`, `Carousel.jsx`, `FittingRoom.jsx`, `AIStylist.jsx` and `App.jsx` into one script inside `template.html`, with a single `React` hooks line at the top. Don't put `import`/`export` or your own `const { ... } = React;` lines in the sources.
 
 ## 📁 Structure
 
@@ -42,7 +43,8 @@ build.js                 # Rebuilds index.html from the sources below
 index.html               # Generated — the file Vercel serves
 mockData.js              # Mock garments, mannequins, AI responses
 UniversalRack.jsx        # Screen 1: Home / Rack (link import, uploads, category picker)
-FittingRoom.jsx          # Screen 2: Core fitting engine
+Carousel.jsx             # Rotating showcase for saved looks and shop collections
+FittingRoom.jsx          # Screen 2: mirror + rail fitting room, try-on
 AIStylist.jsx            # Screen 3: AI chat drawer
 App.jsx                  # Global state + navigation
 api/import-product.js    # Vercel function: reads a product link (Shopify JSON, else page tags)
@@ -50,15 +52,18 @@ api/import-product.js    # Vercel function: reads a product link (Shopify JSON, 
 
 ## 🎨 Design System
 
+Evening boutique: aubergine ground, brass accents, serif display type. Tokens live in `template.html` `:root`.
+
 | Token | Value |
 |-------|-------|
-| Sage Green | `#8A9E8C` |
-| Warm Beige | `#C9B99A` |
-| Espresso CTA | `#3D3530` |
-| Gold | `#C4A96D` |
-| Background | `#FAF9F7` |
-| Display Font | Cormorant Garamond |
-| Body Font | Inter |
+| Background | `#1E1B22` |
+| Surfaces | `#2A2530`, `#3A3341` |
+| Brass (accent, buttons) | `#C9A46A` |
+| Light brass | `#E2C48F` |
+| Text on brass | `#1E1B22` |
+| Text | `#F3EEE8` |
+| Display Font | Bodoni Moda |
+| Body Font | Manrope |
 
 ## Switching on real try-on (Gemini or FASHN)
 

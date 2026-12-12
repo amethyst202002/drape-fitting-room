@@ -128,7 +128,7 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
                 </span>
               )}
               <div onClick={() => setIsModestMode(m => !m)}
-                style={{ width:'48px', height:'26px', borderRadius:'var(--radius-pill)', background: isModestMode ? 'var(--color-sage)' : '#D0C8C0', cursor:'pointer', position:'relative', transition:'var(--transition)', flexShrink:0 }}>
+                style={{ width:'48px', height:'26px', borderRadius:'var(--radius-pill)', background: isModestMode ? 'var(--color-sage)' : 'var(--color-border)', cursor:'pointer', position:'relative', transition:'var(--transition)', flexShrink:0 }}>
                 <div style={{ position:'absolute', top:'3px', width:'20px', height:'20px', borderRadius:'50%', background:'white', boxShadow:'0 1px 3px rgba(0,0,0,0.2)', transition:'left 0.2s ease', left: isModestMode ? '25px' : '3px' }} />
               </div>
             </div>
@@ -150,7 +150,7 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
             if (msg.role === 'user') {
               return (
                 <div key={msg.id} style={{ alignSelf:'flex-end', maxWidth:'75%' }}>
-                  <div style={{ background:'var(--color-sage)', color:'white', borderRadius:'18px 18px 4px 18px', padding:'10px 16px', fontSize:'0.9rem', lineHeight:1.4 }}>{msg.text}</div>
+                  <div style={{ background:'var(--color-sage)', color:'var(--color-on-accent)', borderRadius:'18px 18px 4px 18px', padding:'10px 16px', fontSize:'0.9rem', lineHeight:1.4 }}>{msg.text}</div>
                   <div style={{ fontSize:'0.65rem', color:'var(--color-text-muted)', textAlign:'right', marginTop:'3px' }}>{formatTime(msg.timestamp)}</div>
                 </div>
               );
@@ -170,7 +170,7 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
                             <div style={{ fontSize:'0.72rem', fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{item.name}</div>
                             <div style={{ fontSize:'0.62rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.05em', marginTop:'1px' }}>{item.brand}</div>
                             <button onClick={() => onAddToOutfit(item)}
-                              style={{ width:'100%', marginTop:'5px', background:'var(--color-sage)', color:'white', border:'none', borderRadius:'var(--radius-sm)', padding:'4px 0', fontSize:'0.7rem', cursor:'pointer', fontWeight:500 }}>
+                              style={{ width:'100%', marginTop:'5px', background:'var(--color-sage)', color:'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-sm)', padding:'4px 0', fontSize:'0.7rem', cursor:'pointer', fontWeight:500 }}>
                               + Add to Look
                             </button>
                           </div>
@@ -226,7 +226,7 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
             style={{ flex:1, padding:'10px 14px', borderRadius:'var(--radius-pill)', border:'1px solid var(--color-border)', background:'var(--color-surface-2)', fontSize:'0.9rem', outline:'none', fontFamily:'var(--font-body)' }}
           />
           <button onClick={handleSend}
-            style={{ width:'40px', height:'40px', borderRadius:'50%', background:'var(--color-sage)', color:'white', border:'none', fontSize:'1.1rem', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+            style={{ width:'40px', height:'40px', borderRadius:'50%', background:'var(--color-sage)', color:'var(--color-on-accent)', border:'none', fontSize:'1.1rem', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
             →
           </button>
         </div>

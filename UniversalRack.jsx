@@ -57,7 +57,8 @@ function guessCategory(text) {
   return 'top';
 }
 
-function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenStylist }) {
+function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist }) {
+  const collections = shopCollections(rack);
   const [activeFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
   const [importStep, setImportStep] = useState(0);
@@ -167,12 +168,12 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     wrapper: { minHeight:'100vh', background:'var(--color-bg)', paddingBottom:'140px', fontFamily:'var(--font-body)' },
     header: { background:'var(--color-surface)', padding:'20px 20px 14px', borderBottom:'1px solid var(--color-border)' },
     headerRow: { display:'flex', alignItems:'flex-start', justifyContent:'space-between' },
-    appName: { fontFamily:'var(--font-display)', fontSize:'2.8rem', fontWeight:300, letterSpacing:'0.3em', color:'var(--color-text)', lineHeight:1 },
-    subtitle: { fontSize:'0.72rem', color:'var(--color-text-muted)', letterSpacing:'0.15em', textTransform:'uppercase', marginTop:'4px' },
+    appName: { fontFamily:'var(--font-display)', fontSize:'2.6rem', fontWeight:400, letterSpacing:'0.28em', color:'var(--color-text)', lineHeight:1 },
+    subtitle: { fontSize:'0.68rem', color:'var(--color-gold)', letterSpacing:'0.15em', textTransform:'uppercase', marginTop:'4px' },
     iconBtn: { background:'none', border:'none', cursor:'pointer', fontSize:'1.3rem', position:'relative', padding:'4px 6px' },
-    badge: { position:'absolute', top:'-2px', right:'-2px', background:'var(--color-sage)', color:'white', fontSize:'0.55rem', fontWeight:700, width:'16px', height:'16px', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center' },
+    badge: { position:'absolute', top:'-2px', right:'-2px', background:'var(--color-sage)', color:'var(--color-on-accent)', fontSize:'0.55rem', fontWeight:700, width:'16px', height:'16px', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center' },
     importBar: { margin:'14px 16px', padding:'16px', background:'var(--color-surface)', borderRadius:'var(--radius-md)', boxShadow:'var(--shadow-sm)' },
-    sageBtnFull: { width:'100%', background:'var(--color-sage)', color:'white', border:'none', borderRadius:'var(--radius-md)', padding:'13px', fontSize:'0.95rem', fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:'8px' },
+    sageBtnFull: { width:'100%', background:'var(--color-sage)', color:'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-md)', padding:'13px', fontSize:'0.95rem', fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:'8px' },
     outlineBtn: { width:'100%', background:'transparent', color:'var(--color-sage)', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-md)', padding:'10px', fontSize:'0.88rem', fontWeight:500, cursor:'pointer', marginTop:'10px' },
     storeNote: { fontSize:'0.72rem', color:'var(--color-text-light)', textAlign:'center', marginTop:'10px' },
     tabsRow: { display:'flex', overflowX:'auto', padding:'0 16px 14px', gap:'8px', scrollbarWidth:'none', WebkitOverflowScrolling:'touch' },
@@ -180,8 +181,8 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     card: { position:'relative', borderRadius:'var(--radius-md)', overflow:'hidden', background:'var(--color-surface)', boxShadow:'var(--shadow-sm)', cursor:'pointer' },
     imgWrap: (inOutfit) => ({ position:'relative', paddingTop:'133%', overflow:'hidden', outline: inOutfit ? '2.5px solid var(--color-sage)' : 'none', outlineOffset:'-2.5px' }),
     img: { position:'absolute', top:0, left:0, width:'100%', height:'100%', objectFit:'cover' },
-    mineBadge: { position:'absolute', top:'8px', left:'8px', background:'var(--color-gold)', color:'white', fontSize:'0.58rem', fontWeight:700, padding:'3px 8px', borderRadius:'var(--radius-pill)', letterSpacing:'0.08em', zIndex:2 },
-    addBtn: (inOutfit) => ({ position:'absolute', bottom:'8px', right:'8px', width:'32px', height:'32px', borderRadius:'50%', background: inOutfit ? 'var(--color-sage)' : 'var(--color-cta)', color:'white', border:'none', fontSize:inOutfit?'1rem':'1.2rem', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'var(--shadow-sm)', zIndex:2, transition:'var(--transition)' }),
+    mineBadge: { position:'absolute', top:'8px', left:'8px', background:'var(--color-gold)', color:'var(--color-on-accent)', fontSize:'0.58rem', fontWeight:700, padding:'3px 8px', borderRadius:'var(--radius-pill)', letterSpacing:'0.08em', zIndex:2 },
+    addBtn: (inOutfit) => ({ position:'absolute', bottom:'8px', right:'8px', width:'32px', height:'32px', borderRadius:'50%', background: inOutfit ? 'var(--color-sage)' : 'var(--color-cta)', color:'var(--color-on-accent)', border:'none', fontSize:inOutfit?'1rem':'1.2rem', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'var(--shadow-sm)', zIndex:2, transition:'var(--transition)' }),
     cardInfo: { padding:'8px 10px 10px' },
     brand: { fontSize:'0.6rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em' },
     name: { fontSize:'0.85rem', fontWeight:600, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', marginTop:'2px' },
@@ -190,9 +191,9 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     trayRow: { display:'flex', alignItems:'center', gap:'8px', overflowX:'auto', marginBottom:'10px', scrollbarWidth:'none' },
     trayThumb: { width:'48px', height:'60px', objectFit:'cover', borderRadius:'var(--radius-sm)', flexShrink:0 },
     trayCount: { fontSize:'0.82rem', color:'var(--color-text-muted)', whiteSpace:'nowrap' },
-    ctaBtn: { width:'100%', background:'var(--color-cta)', color:'white', border:'none', borderRadius:'var(--radius-md)', padding:'14px', fontFamily:'var(--font-display)', fontSize:'1.1rem', cursor:'pointer', letterSpacing:'0.05em' },
+    ctaBtn: { width:'100%', background:'var(--color-cta)', color:'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-md)', padding:'14px', fontFamily:'var(--font-display)', fontSize:'1.1rem', cursor:'pointer', letterSpacing:'0.05em' },
     overlay: { position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:100, display:'flex', alignItems:'flex-end' },
-    sheet: { background:'white', width:'100%', maxWidth:'430px', margin:'0 auto', borderRadius:'20px 20px 0 0', padding:'24px', maxHeight:'85vh', overflowY:'auto' },
+    sheet: { background:'var(--color-surface)', width:'100%', maxWidth:'430px', margin:'0 auto', borderRadius:'20px 20px 0 0', padding:'24px', maxHeight:'85vh', overflowY:'auto' },
     handle: { width:'40px', height:'4px', background:'var(--color-border)', borderRadius:'2px', margin:'0 auto 20px' },
     sheetTitle: { fontFamily:'var(--font-display)', fontSize:'1.4rem', marginBottom:'16px' },
     urlInput: { width:'100%', padding:'12px 16px', borderRadius:'var(--radius-md)', border:'1px solid var(--color-border)', fontSize:'0.9rem', outline:'none', marginBottom:'12px', fontFamily:'var(--font-body)' },
@@ -244,6 +245,20 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
         <div style={s.storeNote}>Works with Zara, ASOS, Modanisa, Net-a-Porter + 500 more</div>
       </div>
 
+      {/* Shop collections: open a shop's pieces in the rotating showcase */}
+      {collections.length > 0 && onOpenCollection && (
+        <div style={{ display:'flex', gap:'8px', overflowX:'auto', padding:'0 16px 14px', scrollbarWidth:'none', alignItems:'center' }}>
+          <span style={{ flexShrink:0, fontSize:'0.64rem', letterSpacing:'0.2em', textTransform:'uppercase', color:'var(--color-gold)', fontWeight:600 }}>Collections</span>
+          {collections.map(c => (
+            <button key={c.brand} onClick={() => onOpenCollection(c.brand)}
+              style={{ flexShrink:0, display:'flex', alignItems:'center', gap:'6px', padding:'5px 12px 5px 5px', borderRadius:'var(--radius-pill)', border:'1px solid var(--color-sage)', background:'transparent', color:'var(--color-text)', fontSize:'0.78rem', cursor:'pointer', whiteSpace:'nowrap' }}>
+              <img src={c.items[0].imageUrl} alt="" style={{ width:'24px', height:'24px', borderRadius:'50%', objectFit:'cover' }} />
+              {c.brand} · {c.items.length}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Filter Tabs */}
       <div style={s.tabsRow}>
         {filters.map(f => (
@@ -255,7 +270,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
               fontSize:'0.8rem', fontWeight:500, cursor:'pointer', whiteSpace:'nowrap',
               border: activeFilter === f ? 'none' : '1px solid var(--color-border)',
               background: activeFilter === f ? 'var(--color-sage)' : 'var(--color-surface)',
-              color: activeFilter === f ? 'white' : 'var(--color-text-muted)',
+              color: activeFilter === f ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
               transition:'var(--transition)',
             }}
           >{f}</button>
@@ -314,14 +329,6 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
           );
         })}
       </div>
-
-      {filteredRack.length === 0 && (
-        <div style={{ textAlign:'center', padding:'40px 20px', color:'var(--color-text-muted)' }}>
-          <div style={{ fontSize:'2.5rem', marginBottom:'12px' }}>✦</div>
-          <div style={{ fontFamily:'var(--font-display)', fontSize:'1.3rem' }}>Nothing here yet</div>
-          <div style={{ fontSize:'0.85rem', marginTop:'6px' }}>Import from a store or upload your own items</div>
-        </div>
-      )}
 
       {/* Active Outfit Tray */}
       {activeOutfit.length > 0 && (
@@ -392,7 +399,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                         padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
                         border: importedItem.category === c.value ? 'none' : '1px solid var(--color-border)',
                         background: importedItem.category === c.value ? 'var(--color-sage)' : 'var(--color-surface)',
-                        color: importedItem.category === c.value ? 'white' : 'var(--color-text-muted)',
+                        color: importedItem.category === c.value ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
                       }}
                     >{c.label}</button>
                   ))}

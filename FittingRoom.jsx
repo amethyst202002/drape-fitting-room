@@ -29,7 +29,10 @@ function tryOnPrompt(item, opts) {
   return '';
 }
 
-function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onShopLook, onBack, onOpenStylist }) {
+function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onToggleWear, onSetOutfit, onShopLook, onBack, onOpenStylist, initialCollection, onCollectionOpened }) {
+  rack = rack || [];
+  const [railFilter, setRailFilter]         = useState('all');
+  const [showcase, setShowcase]             = useState(null);   // carousel: { kind:'look'|'collection', title, subtitle, items, gen }
   const [isFlipped, setIsFlipped]           = useState(false);
   const [isLoading, setIsLoading]           = useState(false);
   const [loadingStep, setLoadingStep]       = useState(0);
@@ -160,88 +163,186 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
 
   const frontImage = modelConfig && modelConfig.imageUrl ? modelConfig.imageUrl : '';
   const bgImage = isFlipped && modelConfig && modelConfig.backImageUrl ? modelConfig.backImageUrl : frontImage;
+  const mirrorImage = generatedImage || bgImage;
+  const wornIds = activeOutfit.map(i => i.id);
+  const isWorn = (id) => wornIds.indexOf(id) !== -1;
+
+  // Rail filter chips: only categories she actually has
+  const RAIL_LABELS = { top:'Tops', bottom:'Bottoms', outerwear:'Outerwear', headwear:'Hijabs', accessory:'Accessories' };
+  const railCats = ['all'].concat(Object.keys(RAIL_LABELS).filter(c => rack.some(i => i.category === c)));
+  const railItems = railFilter === 'all' ? rack : rack.filter(i => i.category === railFilter);
+  const collections = shopCollections(rack);
+
+  // Open the carousel for a shop's collection (or everything on the rail)
+  const openCollection = (brand) => {
+    const items = brand ? rack.filter(i => i.brand === brand && !i.owned && !i.isScreenshot) : rack;
+    if (items.length === 0) return;
+    setShowcase({ kind:'collection', title: brand || 'Everything on your rail', subtitle: brand ? 'Shop collection' : 'Showcase', items });
+  };
+
+  // Open the carousel for a saved look from the history strip
+  const openLook = (gen) => {
+    const byId = {};
+    rack.forEach(i => { byId[i.id] = i; });
+    const items = (gen.pieces && gen.pieces.length ? gen.pieces : (gen.items || []).map(id => byId[id]).filter(Boolean));
+    setShowcase({ kind:'look', title: gen.label || 'Saved look', subtitle: 'Saved look · ' + formatRelTime(gen.timestamp), items, gen });
+  };
+
+  // A collection asked for from the rack screen
+  useEffect(() => {
+    if (initialCollection) {
+      openCollection(initialCollection);
+      if (onCollectionOpened) onCollectionOpened();
+    }
+  }, [initialCollection]);
+
+  const chip = (active) => ({
+    flexShrink:0, padding:'6px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.76rem', fontWeight:500, cursor:'pointer', whiteSpace:'nowrap',
+    border: active ? '1px solid var(--color-sage)' : '1px solid var(--color-border)',
+    background: active ? 'var(--color-sage)' : 'transparent',
+    color: active ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
+  });
+  const sectionLabel = { fontSize:'0.64rem', letterSpacing:'0.2em', textTransform:'uppercase', color:'var(--color-gold)', fontWeight:600 };
+  const roundBtn = { width:'36px', height:'36px', borderRadius:'50%', background:'rgba(30,27,34,0.75)', color:'var(--color-text)', border:'1px solid var(--color-border)', fontSize:'0.95rem', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' };
 
   return (
-    <div style={{ display:'flex', flexDirection:'column', height:'100vh', background:'var(--color-bg)', overflow:'hidden', fontFamily:'var(--font-body)' }}>
+    <div style={{ display:'flex', flexDirection:'column', height:'calc(100vh - 56px)', background:'var(--color-bg)', overflow:'hidden', fontFamily:'var(--font-body)', color:'var(--color-text)' }}>
 
       {/* Top Bar */}
-      <div style={{ flexShrink:0, display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px', background:'var(--color-surface)', borderBottom:'1px solid var(--color-border)' }}>
-        <button onClick={onBack} style={{ background:'none', border:'none', cursor:'pointer', fontSize:'1.4rem', padding:'4px 8px', color:'var(--color-text)' }}>←</button>
-        <span style={{ fontFamily:'var(--font-display)', fontSize:'1.3rem', fontWeight:400 }}>Fitting Room</span>
-        <button onClick={onShopLook} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--color-gold)', fontWeight:600, fontSize:'0.9rem' }}>Shop Look</button>
+      <div style={{ flexShrink:0, display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 12px', borderBottom:'1px solid var(--color-border)' }}>
+        <button onClick={onBack} aria-label="Back to rack" style={{ background:'none', border:'none', cursor:'pointer', fontSize:'1.3rem', padding:'4px 8px', color:'var(--color-text)' }}>←</button>
+        <div style={{ textAlign:'center' }}>
+          <div style={{ fontFamily:'var(--font-display)', fontSize:'1.25rem', letterSpacing:'0.04em' }}>The Fitting Room</div>
+        </div>
+        <button onClick={onShopLook} disabled={activeOutfit.length === 0} style={{ background:'none', border:'none', cursor: activeOutfit.length ? 'pointer' : 'default', color:'var(--color-gold)', opacity: activeOutfit.length ? 1 : 0.4, fontWeight:600, fontSize:'0.82rem' }}>Shop Look</button>
       </div>
 
-      {/* Main Visual Area */}
-      <div style={{ flexShrink:0, height:'340px', margin:'12px 12px 0', position:'relative', borderRadius:'var(--radius-lg)', overflow:'hidden', boxShadow:'var(--shadow-md)', backgroundColor:'var(--color-surface-2)', backgroundImage: bgImage ? 'url('+bgImage+')' : 'none', backgroundSize: (modelConfig && modelConfig.isUserPhoto) ? 'contain' : 'cover', backgroundRepeat:'no-repeat', backgroundPosition:'center top' }}>
+      <div style={{ flex:1, overflowY:'auto', WebkitOverflowScrolling:'touch' }}>
 
-        {/* Generated image overlay */}
-        {generatedImage && (
-          <img src={generatedImage} alt="Generated outfit" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'contain', background:'var(--color-surface-2)', animation:'fadeIn 0.8s ease', zIndex:1 }} />
-        )}
+        {/* Mirror */}
+        <div style={{ position:'relative', padding:'16px 0 10px', background:'radial-gradient(ellipse at 50% 30%, rgba(226,196,143,0.10), transparent 65%)' }}>
+          <div style={{ position:'relative', width:'236px', height:'330px', margin:'0 auto', borderRadius:'118px 118px 14px 14px', border:'3px solid var(--color-sage)', boxShadow:'0 0 60px rgba(226,196,143,0.22), inset 0 0 30px rgba(0,0,0,0.25)', overflow:'hidden', background:'var(--color-mirror)' }}>
+            {mirrorImage
+              ? <img key={mirrorImage.slice(-40)} src={mirrorImage} alt={generatedImage ? 'Your try-on' : 'Model'} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit: (generatedImage || (modelConfig && modelConfig.isUserPhoto)) ? 'contain' : 'cover', objectPosition:'center top', animation:'fadeIn 0.6s ease' }} />
+              : <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', color:'#8C838B', fontSize:'0.8rem' }}>Add your photo</div>}
 
-        {/* Notice (e.g. try-on not switched on, or needs a photo) */}
-        {notice && !isLoading && (
-          <div style={{ position:'absolute', left:'12px', right:'12px', bottom:'12px', background:'rgba(44,40,37,0.9)', color:'white', padding:'12px 14px', borderRadius:'var(--radius-md)', fontSize:'0.82rem', lineHeight:1.45, zIndex:2 }}>
-            {notice}
-            <button onClick={() => setNotice(null)} style={{ marginLeft:'8px', background:'none', border:'none', color:'var(--color-sage-light)', cursor:'pointer', fontSize:'0.8rem', textDecoration:'underline' }}>OK</button>
-          </div>
-        )}
-
-        {/* Loading overlay */}
-        {isLoading && (
-          <div style={{ position:'absolute', inset:0, background:'rgba(44,40,37,0.88)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', zIndex:3 }}>
-            <div style={{ color:'white', fontFamily:'var(--font-display)', fontSize:'1.3rem', marginBottom:'20px', animation:'pulse 1.5s ease infinite', textAlign:'center', padding:'0 20px' }}>
-              {LOADING_MSGS[loadingStep % LOADING_MSGS.length]}
-            </div>
-            {progressText && (
-              <div style={{ color:'rgba(255,255,255,0.75)', fontSize:'0.8rem', marginBottom:'14px', textAlign:'center', padding:'0 20px' }}>{progressText}</div>
+            {generatedImage && (
+              <div style={{ position:'absolute', bottom:'10px', left:'50%', transform:'translateX(-50%)', background:'var(--color-gold)', color:'var(--color-on-accent)', padding:'3px 10px', borderRadius:'var(--radius-pill)', fontSize:'0.66rem', fontWeight:700, letterSpacing:'0.08em', zIndex:2 }}>YOUR LOOK</div>
             )}
-            <div style={{ width:'200px', height:'4px', background:'rgba(255,255,255,0.2)', borderRadius:'2px' }}>
-              <div style={{ width: (Math.min(loadingStep+1,12)/12*100)+'%', height:'100%', background:'var(--color-sage)', borderRadius:'2px', transition:'width 1.2s ease' }} />
+            {modelConfig && modelConfig.isPlaceholder && !generatedImage && (
+              <div style={{ position:'absolute', bottom:'10px', left:'50%', transform:'translateX(-50%)', background:'rgba(30,27,34,0.8)', color:'var(--color-text)', padding:'3px 10px', borderRadius:'var(--radius-pill)', fontSize:'0.62rem', whiteSpace:'nowrap', zIndex:2 }}>Sample picture</div>
+            )}
+
+            {/* Loading overlay */}
+            {isLoading && (
+              <div style={{ position:'absolute', inset:0, background:'rgba(30,27,34,0.9)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', zIndex:3, padding:'0 18px' }}>
+                <div style={{ color:'var(--color-text)', fontFamily:'var(--font-display)', fontSize:'1.1rem', marginBottom:'14px', animation:'pulse 1.5s ease infinite', textAlign:'center' }}>
+                  {LOADING_MSGS[loadingStep % LOADING_MSGS.length]}
+                </div>
+                {progressText && <div style={{ color:'var(--color-text-muted)', fontSize:'0.74rem', marginBottom:'12px', textAlign:'center' }}>{progressText}</div>}
+                <div style={{ width:'150px', height:'3px', background:'rgba(255,255,255,0.15)', borderRadius:'2px' }}>
+                  <div style={{ width: (Math.min(loadingStep+1,12)/12*100)+'%', height:'100%', background:'var(--color-gold)', borderRadius:'2px', transition:'width 1.2s ease' }} />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Controls beside the mirror */}
+          <button onClick={() => setShowModelModal(true)} style={{ position:'absolute', top:'18px', left:'12px', background:'rgba(30,27,34,0.75)', color:'var(--color-text)', border:'1px solid var(--color-border)', borderRadius:'var(--radius-pill)', padding:'6px 12px', fontSize:'0.72rem', cursor:'pointer' }}>
+            Change Model
+          </button>
+          <div style={{ position:'absolute', top:'18px', right:'12px', display:'flex', flexDirection:'column', gap:'8px' }}>
+            <button onClick={() => { setIsFlipped(f => !f); setGeneratedImage(null); }} title="Turn around" aria-label="Turn around" style={roundBtn}>↻</button>
+            {generatedImage && <button onClick={() => setGeneratedImage(null)} title="Show my photo" aria-label="Show my photo" style={roundBtn}>◐</button>}
+          </div>
+
+          {/* Notice (e.g. try-on not switched on, or needs a photo) */}
+          {notice && !isLoading && (
+            <div style={{ margin:'12px 14px 0', background:'var(--color-surface)', border:'1px solid var(--color-border)', borderLeft:'3px solid var(--color-gold)', color:'var(--color-text)', padding:'11px 13px', borderRadius:'var(--radius-md)', fontSize:'0.8rem', lineHeight:1.45 }}>
+              {notice}
+              <button onClick={() => setNotice(null)} style={{ marginLeft:'8px', background:'none', border:'none', color:'var(--color-gold)', cursor:'pointer', fontSize:'0.8rem', textDecoration:'underline' }}>OK</button>
             </div>
-          </div>
-        )}
-
-        {/* Overlay controls */}
-        <button onClick={() => setShowModelModal(true)} style={{ position:'absolute', top:'12px', left:'12px', background:'rgba(0,0,0,0.65)', color:'white', border:'none', borderRadius:'var(--radius-pill)', padding:'6px 14px', fontSize:'0.75rem', cursor:'pointer', zIndex:2 }}>
-          Change Model
-        </button>
-        <button onClick={() => setIsFlipped(f => !f)} style={{ position:'absolute', top:'12px', right:'12px', width:'36px', height:'36px', borderRadius:'50%', background:'rgba(0,0,0,0.5)', color:'white', border:'none', fontSize:'1rem', cursor:'pointer', zIndex:2, display:'flex', alignItems:'center', justifyContent:'center' }}>
-          🔄
-        </button>
-        {generatedImage && (
-          <div style={{ position:'absolute', bottom:'12px', left:'12px', background:'var(--color-gold)', color:'white', padding:'4px 10px', borderRadius:'var(--radius-pill)', fontSize:'0.72rem', fontWeight:700, zIndex:2 }}>
-            ✨ New
-          </div>
-        )}
-      </div>
-
-      {/* Outfit Drawer */}
-      <div style={{ flex:1, overflowY:'auto', padding:'12px 16px' }}>
-        <div style={{ fontFamily:'var(--font-display)', fontSize:'1.1rem', marginBottom:'8px', color:'var(--color-text)' }}>
-          Your Look <span style={{ color:'var(--color-text-muted)', fontSize:'0.9rem' }}>({activeOutfit.length} items)</span>
+          )}
         </div>
 
-        {activeOutfit.length === 0 && (
-          <div style={{ textAlign:'center', padding:'20px', color:'var(--color-text-muted)' }}>
-            <div style={{ fontSize:'2rem', marginBottom:'8px' }}>👗</div>
-            <div style={{ fontSize:'0.85rem' }}>No items selected yet. Go back to add pieces.</div>
+        {/* The Rail */}
+        <div style={{ padding:'6px 0 4px' }}>
+          <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', padding:'0 16px 8px' }}>
+            <div style={sectionLabel}>Your rail · {rack.length}</div>
+            {activeOutfit.length > 0 && <button onClick={() => activeOutfit.forEach(i => onRemoveItem(i.id))} style={{ background:'none', border:'none', color:'var(--color-text-muted)', fontSize:'0.74rem', cursor:'pointer', textDecoration:'underline' }}>Take everything off</button>}
           </div>
-        )}
+
+          {rack.length > 0 && railCats.length > 2 && (
+            <div style={{ display:'flex', gap:'8px', overflowX:'auto', padding:'0 16px 10px', scrollbarWidth:'none' }}>
+              {railCats.map(c => (
+                <button key={c} onClick={() => setRailFilter(c)} style={chip(railFilter === c)}>{c === 'all' ? 'All' : RAIL_LABELS[c]}</button>
+              ))}
+            </div>
+          )}
+
+          {rack.length === 0 ? (
+            <div style={{ margin:'0 16px', padding:'22px 16px', textAlign:'center', border:'1px dashed var(--color-border)', borderRadius:'var(--radius-md)' }}>
+              <div style={{ fontFamily:'var(--font-display)', fontSize:'1.15rem', marginBottom:'6px' }}>Your rail is empty</div>
+              <div style={{ fontSize:'0.8rem', color:'var(--color-text-muted)', marginBottom:'14px', lineHeight:1.5 }}>Import pieces from a shop link or upload your own, and they'll hang here.</div>
+              <button onClick={onBack} style={{ padding:'10px 18px', border:'none', borderRadius:'var(--radius-pill)', background:'var(--color-cta)', color:'var(--color-on-accent)', fontWeight:600, fontSize:'0.85rem', cursor:'pointer' }}>Add pieces</button>
+            </div>
+          ) : (
+            <div style={{ position:'relative' }}>
+              {/* Brass rod */}
+              <svg viewBox="0 0 400 24" preserveAspectRatio="none" style={{ position:'absolute', left:0, right:0, top:'2px', width:'100%', height:'16px', pointerEvents:'none' }} aria-hidden="true">
+                <path d="M-10 4 Q200 22 410 4" fill="none" stroke="#C9A46A" strokeWidth="3" strokeLinecap="round" />
+              </svg>
+              <div style={{ display:'flex', gap:'12px', overflowX:'auto', padding:'0 16px 8px', scrollbarWidth:'none', WebkitOverflowScrolling:'touch', scrollSnapType:'x proximity' }}>
+                {railItems.map(item => {
+                  const on = isWorn(item.id);
+                  return (
+                    <button key={item.id} onClick={() => onToggleWear(item)} aria-pressed={on} aria-label={(on ? 'Take off ' : 'Put on ') + item.name}
+                      style={{ flexShrink:0, width:'90px', padding:0, background:'none', border:'none', cursor:'pointer', color:'var(--color-text)', scrollSnapAlign:'start', transform: on ? 'translateY(-4px)' : 'none', transition:'transform 0.2s ease' }}>
+                      <HangerHook color={on ? '#E2C48F' : '#C9A46A'} />
+                      <div style={{ position:'relative', width:'90px', height:'112px', borderRadius:'10px', overflow:'hidden', background:'var(--color-surface)', border: on ? '2px solid var(--color-gold)' : '1px solid var(--color-border)', boxShadow: on ? '0 0 14px rgba(226,196,143,0.35)' : 'var(--shadow-sm)' }}>
+                        <img src={item.imageUrl} alt="" loading="lazy" style={{ width:'100%', height:'100%', objectFit:'cover', display:'block' }} />
+                        {on && <span style={{ position:'absolute', top:'5px', right:'5px', background:'var(--color-gold)', color:'var(--color-on-accent)', fontSize:'0.56rem', fontWeight:700, padding:'2px 6px', borderRadius:'var(--radius-pill)', letterSpacing:'0.06em' }}>ON</span>}
+                      </div>
+                      <div style={{ fontSize:'0.68rem', marginTop:'5px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', color: on ? 'var(--color-gold)' : 'var(--color-text-muted)' }}>{item.name}</div>
+                    </button>
+                  );
+                })}
+                {railItems.length === 0 && <div style={{ fontSize:'0.8rem', color:'var(--color-text-muted)', padding:'26px 0' }}>Nothing in this category yet.</div>}
+              </div>
+            </div>
+          )}
+
+          {/* Showcase: shop collections and a spin of the whole rail */}
+          {rack.length > 0 && (
+            <div style={{ display:'flex', gap:'8px', overflowX:'auto', padding:'6px 16px 4px', scrollbarWidth:'none', alignItems:'center' }}>
+              <span style={{ ...sectionLabel, flexShrink:0, marginRight:'2px' }}>Showcase</span>
+              <button onClick={() => openCollection(null)} style={chip(false)}>✦ Spin my rail</button>
+              {collections.map(c => (
+                <button key={c.brand} onClick={() => openCollection(c.brand)} style={chip(false)}>{c.brand} · {c.items.length}</button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Wearing now + styling options */}
+        <div style={{ padding:'14px 16px 8px' }}>
+          <div style={{ ...sectionLabel, marginBottom:'6px' }}>Wearing · {activeOutfit.length}</div>
+          {activeOutfit.length === 0 && (
+            <div style={{ fontSize:'0.8rem', color:'var(--color-text-muted)', padding:'4px 0 6px' }}>Tap pieces on the rail to put them on.</div>
+          )}
 
         {activeOutfit.map(item => {
           const opts = stylingOptions[item.id] || {};
           return (
             <div key={item.id}>
               <div style={{ display:'flex', alignItems:'center', gap:'10px', padding:'10px 0', borderBottom:'1px solid var(--color-border)' }}>
-                <img src={item.imageUrl} alt={item.name} style={{ width:'52px', height:'65px', objectFit:'cover', borderRadius:'var(--radius-sm)', flexShrink:0 }} />
-                <div style={{ flex:1 }}>
-                  <div style={{ fontWeight:600, fontSize:'0.85rem' }}>{item.name}</div>
-                  <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', marginTop:'2px' }}>{item.brand}</div>
+                <img src={item.imageUrl} alt={item.name} style={{ width:'44px', height:'55px', objectFit:'cover', borderRadius:'var(--radius-sm)', flexShrink:0 }} />
+                <div style={{ flex:1, minWidth:0 }}>
+                  <div style={{ fontWeight:600, fontSize:'0.84rem', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{item.name}</div>
+                  <div style={{ fontSize:'0.7rem', color:'var(--color-text-muted)', marginTop:'2px' }}>{item.brand}{item.price ? ' · ' + item.price : ''}</div>
                 </div>
-                <button onClick={() => onRemoveItem(item.id)} style={{ background:'none', border:'none', fontSize:'1.3rem', color:'var(--color-text-muted)', cursor:'pointer', padding:'4px' }}>×</button>
+                <button onClick={() => onRemoveItem(item.id)} aria-label={'Take off ' + item.name} style={{ background:'none', border:'none', fontSize:'1.3rem', color:'var(--color-text-muted)', cursor:'pointer', padding:'4px' }}>×</button>
               </div>
-
               {/* Styling Controls */}
               {item.styling_type === 'tuckable' && (
                 <div style={{ paddingLeft:'62px', paddingBottom:'10px', paddingTop:'6px' }}>
@@ -252,7 +353,7 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
                       const active = opts.tucked === val || (opts.tucked === undefined && !val);
                       return (
                         <button key={opt} onClick={() => onUpdateStylingOption(item.id, 'tucked', val)}
-                          style={{ padding:'6px 16px', border:'none', cursor:'pointer', fontSize:'0.8rem', fontWeight:500, background: active ? 'var(--color-sage)' : 'white', color: active ? 'white' : 'var(--color-sage)', transition:'var(--transition)' }}>
+                          style={{ padding:'6px 16px', border:'none', cursor:'pointer', fontSize:'0.8rem', fontWeight:500, background: active ? 'var(--color-sage)' : 'transparent', color: active ? 'var(--color-on-accent)' : 'var(--color-gold)', transition:'var(--transition)' }}>
                           {opt}
                         </button>
                       );
@@ -266,7 +367,7 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
                   <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.06em' }}>Style</div>
                   <span style={{ fontSize:'0.8rem', color: (opts.open === false) ? 'var(--color-text-muted)' : 'var(--color-sage-dark)', fontWeight:500 }}>Open</span>
                   <div onClick={() => onUpdateStylingOption(item.id, 'open', !(opts.open !== false))}
-                    style={{ width:'44px', height:'24px', borderRadius:'var(--radius-pill)', background:(opts.open !== false) ? 'var(--color-sage)' : '#D0C8C0', position:'relative', cursor:'pointer', transition:'var(--transition)', flexShrink:0 }}>
+                    style={{ width:'44px', height:'24px', borderRadius:'var(--radius-pill)', background:(opts.open !== false) ? 'var(--color-sage)' : 'var(--color-border)', position:'relative', cursor:'pointer', transition:'var(--transition)', flexShrink:0 }}>
                     <div style={{ position:'absolute', top:'2px', width:'20px', height:'20px', borderRadius:'50%', background:'white', transition:'left 0.2s ease', left:(opts.open !== false) ? '22px' : '2px', boxShadow:'0 1px 3px rgba(0,0,0,0.2)' }} />
                   </div>
                   <span style={{ fontSize:'0.8rem', color: (opts.open === false) ? 'var(--color-sage-dark)' : 'var(--color-text-muted)', fontWeight:500 }}>Closed</span>
@@ -277,7 +378,7 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
                 <div style={{ paddingLeft:'62px', paddingBottom:'10px', paddingTop:'6px' }}>
                   <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', marginBottom:'6px', textTransform:'uppercase', letterSpacing:'0.06em' }}>Drape Style</div>
                   <select value={opts.drapeStyle || 'Loose Drape'} onChange={e => onUpdateStylingOption(item.id, 'drapeStyle', e.target.value)}
-                    style={{ padding:'7px 12px', borderRadius:'var(--radius-sm)', border:'1px solid var(--color-sage)', fontSize:'0.82rem', background:'white', color:'var(--color-text)', cursor:'pointer', outline:'none' }}>
+                    style={{ padding:'7px 12px', borderRadius:'var(--radius-sm)', border:'1px solid var(--color-sage)', fontSize:'0.82rem', background:'var(--color-surface-2)', color:'var(--color-text)', cursor:'pointer', outline:'none' }}>
                     <option>Loose Drape</option>
                     <option>Tight Wrap</option>
                     <option>Turkish Style</option>
@@ -287,40 +388,65 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
             </div>
           );
         })}
+        </div>
+
+        {/* Session Filmstrip: tap a saved look to open it in the showcase */}
+        <div style={{ display:'flex', alignItems:'center', overflowX:'auto', padding:'12px 16px 16px', gap:'10px', borderTop:'1px solid var(--color-border)', marginTop:'6px', scrollbarWidth:'none' }}>
+          <div style={{ ...sectionLabel, flexShrink:0, marginRight:'2px' }}>Saved looks</div>
+          {generations.map(gen => (
+            <button key={gen.id} onClick={() => openLook(gen)} aria-label={'Open ' + (gen.label || 'saved look')} style={{ flexShrink:0, textAlign:'center', background:'none', border:'none', padding:0, cursor:'pointer', color:'var(--color-text-muted)' }}>
+              <img src={gen.imageUrl} alt="" style={{ width:'54px', height:'68px', objectFit:'cover', borderRadius:'27px 27px 6px 6px', border:'1.5px solid var(--color-sage)', display:'block' }} />
+              <div style={{ fontSize:'0.58rem', marginTop:'3px' }}>{formatRelTime(gen.timestamp)}</div>
+            </button>
+          ))}
+          {generations.length === 0 && (
+            <div style={{ fontSize:'0.74rem', color:'var(--color-text-light)', flexShrink:0 }}>Your looks will appear here</div>
+          )}
+          <button onClick={() => generations.length >= 2 ? setShowCompare(true) : setNotice('Make at least two looks to compare them side by side.')}
+            style={{ marginLeft:'auto', flexShrink:0, padding:'6px 14px', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', background:'transparent', color:'var(--color-gold)', fontSize:'0.76rem', cursor:'pointer', whiteSpace:'nowrap' }}>
+            ⊞ Compare
+          </button>
+        </div>
       </div>
 
       {/* Visualize Button */}
-      <div style={{ flexShrink:0, padding:'10px 12px 0' }}>
+      <div style={{ flexShrink:0, padding:'10px 12px', borderTop:'1px solid var(--color-border)', background:'var(--color-bg)' }}>
         <button onClick={handleVisualize} disabled={isLoading || activeOutfit.length === 0}
-          style={{ width:'100%', height:'54px', background: (isLoading || activeOutfit.length===0) ? 'var(--color-text-muted)' : 'var(--color-cta)', color:'white', border:'none', borderRadius:'var(--radius-md)', fontFamily:'var(--font-display)', fontSize:'1.2rem', cursor: (isLoading || activeOutfit.length===0) ? 'not-allowed' : 'pointer', letterSpacing:'0.05em', transition:'var(--transition)' }}>
-          {isLoading ? 'Generating...' : '✨ Visualize Fit'}
+          style={{ width:'100%', height:'52px', background: (isLoading || activeOutfit.length===0) ? 'var(--color-surface-2)' : 'var(--color-cta)', color: (isLoading || activeOutfit.length===0) ? 'var(--color-text-muted)' : 'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-md)', fontFamily:'var(--font-display)', fontSize:'1.15rem', cursor: (isLoading || activeOutfit.length===0) ? 'not-allowed' : 'pointer', letterSpacing:'0.05em', transition:'var(--transition)' }}>
+          {isLoading ? 'Generating...' : activeOutfit.length === 0 ? 'Choose pieces from the rail' : '✨ Visualize Fit'}
         </button>
       </div>
 
-      {/* Session Filmstrip */}
-      <div style={{ flexShrink:0, display:'flex', alignItems:'center', overflowX:'auto', padding:'10px 16px 10px', gap:'10px', background:'var(--color-surface)', borderTop:'1px solid var(--color-border)', marginTop:'10px', scrollbarWidth:'none' }}>
-        <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', fontWeight:500, textTransform:'uppercase', letterSpacing:'0.08em', flexShrink:0, marginRight:'4px' }}>History</div>
-        {generations.map(gen => (
-          <div key={gen.id} style={{ flexShrink:0, textAlign:'center' }}>
-            <img src={gen.imageUrl} alt={gen.label} onClick={() => setGeneratedImage(gen.imageUrl)}
-              style={{ width:'56px', height:'70px', objectFit:'cover', borderRadius:'var(--radius-sm)', cursor:'pointer', display:'block', boxShadow:'var(--shadow-sm)' }} />
-            <div style={{ fontSize:'0.6rem', color:'var(--color-text-muted)', marginTop:'3px' }}>{formatRelTime(gen.timestamp)}</div>
-          </div>
-        ))}
-        {generations.length === 0 && (
-          <div style={{ fontSize:'0.75rem', color:'var(--color-text-light)', flexShrink:0 }}>Your looks will appear here</div>
-        )}
-        <button onClick={() => generations.length >= 2 ? setShowCompare(true) : setNotice('Make at least two looks to compare them side by side.')}
-          style={{ marginLeft:'auto', flexShrink:0, padding:'6px 14px', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', background:'white', color:'var(--color-sage)', fontSize:'0.78rem', cursor:'pointer', whiteSpace:'nowrap' }}>
-          ⊞ Compare
-        </button>
-      </div>
-
+      {/* Showcase carousel for a saved look or a shop's collection */}
+      {showcase && (
+        <Carousel
+          title={showcase.title}
+          subtitle={showcase.subtitle}
+          items={showcase.items}
+          wornIds={wornIds}
+          centerImage={showcase.kind === 'look' ? showcase.gen.imageUrl : mirrorImage}
+          onToggle={onToggleWear}
+          primaryLabel={showcase.kind === 'look' ? 'Wear this look again' : '✨ See it on me'}
+          onPrimary={() => {
+            const sc = showcase;
+            setShowcase(null);
+            if (sc.kind === 'look') {
+              onSetOutfit(sc.items);
+              setGeneratedImage(sc.gen.imageUrl);
+            } else if (activeOutfit.length > 0) {
+              handleVisualize();
+            } else {
+              setNotice('Tap a piece in the showcase first, then press See it on me.');
+            }
+          }}
+          onClose={() => setShowcase(null)}
+        />
+      )}
       {/* Model Setup Modal */}
       {showModelModal && (
         <div style={{ position:'fixed', inset:0, zIndex:100, background:'rgba(0,0,0,0.5)', overflow:'auto' }}>
           <div style={{ background:'var(--color-surface)', minHeight:'100%', padding:'20px', position:'relative' }}>
-            <button onClick={() => setShowModelModal(false)} style={{ position:'absolute', top:'16px', right:'16px', background:'none', border:'none', fontSize:'1.5rem', cursor:'pointer', zIndex:1 }}>×</button>
+            <button onClick={() => setShowModelModal(false)} aria-label="Close" style={{ position:'absolute', top:'16px', right:'16px', background:'none', border:'none', fontSize:'1.5rem', cursor:'pointer', zIndex:1, color:'var(--color-text)' }}>×</button>
             <div style={{ fontFamily:'var(--font-display)', fontSize:'1.6rem', marginBottom:'24px', paddingRight:'40px' }}>Change Model</div>
 
             {/* Section A: Upload Photo */}
@@ -342,7 +468,7 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
             <div style={{ marginBottom:'4px', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', color:'var(--color-text-muted)', fontWeight:600 }}>⏱ Timed Selfie</div>
             <div style={{ textAlign:'center', padding:'20px 0' }}>
               <div style={{ fontSize:'3rem' }}>📷</div>
-              <div style={{ display:'inline-block', background:'var(--color-gold)', color:'white', borderRadius:'var(--radius-pill)', padding:'4px 14px', fontSize:'0.8rem', fontWeight:600, margin:'10px 0' }}>10s Timer</div>
+              <div style={{ display:'inline-block', background:'var(--color-gold)', color:'var(--color-on-accent)', borderRadius:'var(--radius-pill)', padding:'4px 14px', fontSize:'0.8rem', fontWeight:600, margin:'10px 0' }}>10s Timer</div>
               <div style={{ fontSize:'0.85rem', color:'var(--color-text-muted)' }}>Strike a pose — we'll handle the rest.</div>
             </div>
 
@@ -356,7 +482,7 @@ function FittingRoom({ activeOutfit, modelConfig, generations, stylingOptions, o
                   style={{ cursor:'pointer', borderRadius:'var(--radius-md)', overflow:'hidden', border: modelConfig && modelConfig.id===man.id ? '2px solid var(--color-sage)' : '2px solid transparent', position:'relative', boxShadow:'var(--shadow-sm)' }}>
                   <img src={man.imageUrl} alt={man.label} style={{ width:'100%', aspectRatio:'2/3', objectFit:'cover', display:'block' }} />
                   {man.isHijabi && (
-                    <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', background:'var(--color-sage)', color:'white', fontSize:'0.55rem', padding:'3px 7px', borderRadius:'var(--radius-pill)', whiteSpace:'nowrap', fontWeight:600 }}>🌙 Hijab</div>
+                    <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', background:'var(--color-sage)', color:'var(--color-on-accent)', fontSize:'0.55rem', padding:'3px 7px', borderRadius:'var(--radius-pill)', whiteSpace:'nowrap', fontWeight:600 }}>🌙 Hijab</div>
                   )}
                   <div style={{ padding:'6px 8px', background:'var(--color-surface)' }}>
                     <div style={{ fontSize:'0.75rem', fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{man.label}</div>

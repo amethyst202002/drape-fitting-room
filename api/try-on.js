@@ -96,7 +96,7 @@ function geminiPrompt(items, isMannequin) {
     return [
       'Virtual try-on. Image 1 is a plain plastic shop-window mannequin with a smooth, featureless head. Dress this exact mannequin in the garments shown in the other images.',
       ...lines,
-      'Keep it a mannequin: do not add a face, skin, hair, hands or any human features. Keep its body shape and size, pose, stand, lighting and background exactly as in image 1.',
+      'Keep it a mannequin: do not add a face, skin, hair or any other human features. Keep its body shape and size, pose, stand, lighting and background exactly as in image 1.',
       'Copy each garment\'s colour, pattern, fabric and cut faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab wrapped around the mannequin head.',
       'Return one realistic, full-length product photo of the same mannequin wearing the outfit.',
     ].join('\n');

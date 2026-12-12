@@ -86,12 +86,21 @@ async function toInlineImage(src) {
   }
 }
 
-function geminiPrompt(items) {
+function geminiPrompt(items, isMannequin) {
   const lines = items.map((it, i) => {
     const kind = it.category === 'headwear' ? 'headscarf / hijab' : (it.category || 'garment');
     const how = it.prompt ? ': ' + it.prompt : '';
     return 'Image ' + (i + 2) + ' is a ' + kind + ' called "' + String(it.name || '').slice(0, 80) + '"' + how + '.';
   });
+  if (isMannequin) {
+    return [
+      'Virtual try-on. Image 1 is a plain plastic shop-window mannequin with a smooth, featureless head. Dress this exact mannequin in the garments shown in the other images.',
+      ...lines,
+      'Keep it a mannequin: do not add a face, skin, hair, hands or any human features. Keep its body shape and size, pose, stand, lighting and background exactly as in image 1.',
+      'Copy each garment\'s colour, pattern, fabric and cut faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab wrapped around the mannequin head.',
+      'Return one realistic, full-length product photo of the same mannequin wearing the outfit.',
+    ].join('\n');
+  }
   return [
     'Virtual try-on. Image 1 is a photo of a real person. Dress this exact person in the garments shown in the other images.',
     ...lines,
@@ -129,7 +138,7 @@ async function geminiTryOn(key, body, res) {
     return send(res, 400, { error: 'bad_image', message: 'One of the garment photos could not be loaded. Try importing it again or uploading the photo.' });
   }
   const clean = items.map(it => ({ name: it.name, category: it.category, prompt: String(it.prompt || '').slice(0, MAX_PROMPT) }));
-  const parts = [{ text: geminiPrompt(clean) }, ...images];
+  const parts = [{ text: geminiPrompt(clean, body.isMannequin === true) }, ...images];
 
   const chosen = process.env.GEMINI_IMAGE_MODEL || GEMINI_DEFAULT_MODEL;
   let { r, data } = await callGemini(key, chosen, parts);

@@ -41,7 +41,8 @@ node build.js
 template.html            # Page shell: fonts, design tokens, CDN scripts
 build.js                 # Rebuilds index.html from the sources below
 index.html               # Generated — the file Vercel serves
-mockData.js              # Mock garments, mannequins, AI responses
+mockData.js              # Mannequin list, AI responses
+mannequins/              # Drawn mannequin pictures (front/back) + the script that draws them
 UniversalRack.jsx        # Screen 1: Home / Rack (link import, uploads, category picker)
 Carousel.jsx             # Rotating showcase for saved looks and shop collections
 FittingRoom.jsx          # Screen 2: mirror + rail fitting room, try-on
@@ -92,5 +93,4 @@ Create an API key in the FASHN app (API section), then add it in Vercel as `FASH
 Never put a key in the code or commit it. Without a key the app shows
 "Real try-on isn't switched on yet" instead of a result.
 
-The sample mannequins are placeholder photos. Try-on needs a real full-length photo uploaded
-with "Change Model", then "Upload Your Photo".
+The mannequins are plastic shop-window figures drawn for DRAPE (`mannequins/`, sizes S to 2XL, front and back; redraw them with `node mannequins/draw-mannequins.js`). Gemini is told to keep them as mannequins. FASHN is built for photos of people, so a mannequin may come out less well there; an uploaded full-length photo works with both.

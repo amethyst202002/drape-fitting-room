@@ -53,6 +53,18 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
 
   const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
+  const toDataUrl = async (path) => {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error('Could not load the mannequin picture. Please try again.');
+    const blob = await r.blob();
+    return await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(new Error('Could not read the mannequin picture.'));
+      fr.readAsDataURL(blob);
+    });
+  };
+
   // Dress one garment onto the current image via our /api/try-on function, then wait for the result
   const dressOne = async (modelImage, item) => {
     const start = await fetch('/api/try-on', {
@@ -98,6 +110,8 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         throw err;
       }
       let current = modelConfig.imageUrl;
+      // Mannequin pictures live on this site: send them as image data so the try-on service gets the picture itself
+      if (current.charAt(0) === '/') current = await toDataUrl(current);
       if (info.provider === 'gemini') {
         // Gemini dresses the whole outfit in one go
         setProgressText('Dressing ' + pieces.length + (pieces.length === 1 ? ' piece' : ' pieces') + ' with Gemini');
@@ -106,6 +120,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             modelImage: current,
+            isMannequin: !!modelConfig.isMannequin,
             items: pieces.map(p => ({ imageUrl: p.imageUrl, name: p.name, category: p.category, prompt: tryOnPrompt(p, stylingOptions[p.id] || {}) })),
           }),
         });
@@ -145,7 +160,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
     if (!file) return;
     shrinkImage(file, 1536).then(dataUrl => {
       if (!dataUrl) return;
-      onChangeModel({ id:'my-photo-' + Date.now(), label:'My photo', size:'', isHijabi:false, isUserPhoto:true, imageUrl:dataUrl, backImageUrl:null });
+      onChangeModel({ id:'my-photo-' + Date.now(), label:'My photo', size:'', isUserPhoto:true, imageUrl:dataUrl, backImageUrl:null });
       setGeneratedImage(null);
       setNotice(null);
       setShowModelModal(false);
@@ -229,8 +244,8 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
             {generatedImage && (
               <div style={{ position:'absolute', bottom:'10px', left:'50%', transform:'translateX(-50%)', background:'var(--color-gold)', color:'var(--color-on-accent)', padding:'3px 10px', borderRadius:'var(--radius-pill)', fontSize:'0.66rem', fontWeight:700, letterSpacing:'0.08em', zIndex:2 }}>YOUR LOOK</div>
             )}
-            {modelConfig && modelConfig.isPlaceholder && !generatedImage && (
-              <div style={{ position:'absolute', bottom:'10px', left:'50%', transform:'translateX(-50%)', background:'rgba(30,27,34,0.8)', color:'var(--color-text)', padding:'3px 10px', borderRadius:'var(--radius-pill)', fontSize:'0.62rem', whiteSpace:'nowrap', zIndex:2 }}>Sample picture</div>
+            {modelConfig && modelConfig.isMannequin && !generatedImage && (
+              <div style={{ position:'absolute', bottom:'10px', left:'50%', transform:'translateX(-50%)', background:'rgba(30,27,34,0.8)', color:'var(--color-text)', padding:'3px 10px', borderRadius:'var(--radius-pill)', fontSize:'0.62rem', whiteSpace:'nowrap', zIndex:2 }}>Mannequin · {modelConfig.label} {modelConfig.size}</div>
             )}
 
             {/* Loading overlay */}
@@ -475,18 +490,16 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
             <div style={{ height:'1px', background:'var(--color-border)', margin:'20px 0' }} />
 
             {/* Section C: Choose Mannequin */}
-            <div style={{ marginBottom:'12px', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', color:'var(--color-text-muted)', fontWeight:600 }}>Choose Mannequin</div>
+            <div style={{ marginBottom:'12px', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', color:'var(--color-text-muted)', fontWeight:600 }}>Choose a Mannequin</div>
             <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:'10px' }}>
               {MOCK_MANNEQUINS.map(man => (
-                <div key={man.id} onClick={() => { onChangeModel(man); setShowModelModal(false); }}
+                <div key={man.id} onClick={() => { onChangeModel(man); setGeneratedImage(null); setIsFlipped(false); setNotice(null); setShowModelModal(false); }}
                   style={{ cursor:'pointer', borderRadius:'var(--radius-md)', overflow:'hidden', border: modelConfig && modelConfig.id===man.id ? '2px solid var(--color-sage)' : '2px solid transparent', position:'relative', boxShadow:'var(--shadow-sm)' }}>
                   <img src={man.imageUrl} alt={man.label} style={{ width:'100%', aspectRatio:'2/3', objectFit:'cover', display:'block' }} />
-                  {man.isHijabi && (
-                    <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', background:'var(--color-sage)', color:'var(--color-on-accent)', fontSize:'0.55rem', padding:'3px 7px', borderRadius:'var(--radius-pill)', whiteSpace:'nowrap', fontWeight:600 }}>🌙 Hijab</div>
-                  )}
+
                   <div style={{ padding:'6px 8px', background:'var(--color-surface)' }}>
                     <div style={{ fontSize:'0.75rem', fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{man.label}</div>
-                    <div style={{ display:'inline-block', fontSize:'0.62rem', background:'var(--color-surface-2)', borderRadius:'var(--radius-pill)', padding:'2px 7px', marginTop:'3px' }}>Size {man.size}</div>
+                    <div style={{ display:'inline-block', fontSize:'0.62rem', background:'var(--color-surface-2)', color:'var(--color-gold)', borderRadius:'var(--radius-pill)', padding:'2px 7px', marginTop:'3px' }}>Size {man.size}</div>
                   </div>
                 </div>
               ))}

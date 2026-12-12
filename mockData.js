@@ -7,22 +7,21 @@ const MOCK_RACK = [];
 // Starts empty: users add their own clothes with Upload My Own
 const MOCK_CLOSET = [];
 
-// NOTE: these mannequin pictures are random placeholder photos, not real mannequins yet.
-// Real try-on needs a real person or mannequin photo, so Visualize asks for an uploaded photo.
+// Plastic shop-window mannequins, drawn for DRAPE (see mannequins/draw-mannequins.js). Front and back views.
+// Their smooth heads have no hair, so hijabs drape on them naturally.
 const MOCK_MANNEQUINS = [
-  { id:'man-1', label:'Classic XS', size:'XS', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin1/600/900', backImageUrl:'https://picsum.photos/seed/mannequin1back/600/900' },
-  { id:'man-2', label:'Standard S', size:'S', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin2/600/900', backImageUrl:'https://picsum.photos/seed/mannequin2back/600/900' },
-  { id:'man-3', label:'Standard M', size:'M', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin3/600/900', backImageUrl:'https://picsum.photos/seed/mannequin3back/600/900' },
-  { id:'man-4', label:'Standard XL', size:'XL', isHijabi:false, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin4/600/900', backImageUrl:'https://picsum.photos/seed/mannequin4back/600/900' },
-  { id:'man-5', label:'Hijabi M', size:'M', isHijabi:true, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin5/600/900', backImageUrl:'https://picsum.photos/seed/mannequin5back/600/900' },
-  { id:'man-6', label:'Hijabi L', size:'L', isHijabi:true, isPlaceholder:true, imageUrl:'https://picsum.photos/seed/mannequin6/600/900', backImageUrl:'https://picsum.photos/seed/mannequin6back/600/900' },
+  { id:'man-s',   label:'Petite',  size:'S',   isMannequin:true, imageUrl:'/mannequins/s-front.jpg',   backImageUrl:'/mannequins/s-back.jpg' },
+  { id:'man-m',   label:'Classic', size:'M',   isMannequin:true, imageUrl:'/mannequins/m-front.jpg',   backImageUrl:'/mannequins/m-back.jpg' },
+  { id:'man-l',   label:'Curvy',   size:'L',   isMannequin:true, imageUrl:'/mannequins/l-front.jpg',   backImageUrl:'/mannequins/l-back.jpg' },
+  { id:'man-xl',  label:'Plus',    size:'XL',  isMannequin:true, imageUrl:'/mannequins/xl-front.jpg',  backImageUrl:'/mannequins/xl-back.jpg' },
+  { id:'man-2xl', label:'Plus',    size:'2XL', isMannequin:true, imageUrl:'/mannequins/2xl-front.jpg', backImageUrl:'/mannequins/2xl-back.jpg' },
 ];
 
 const INITIAL_STATE = {
   universalRack: MOCK_RACK,
   virtualCloset: MOCK_CLOSET,
   activeOutfit: [],
-  modelConfig: MOCK_MANNEQUINS[2],
+  modelConfig: MOCK_MANNEQUINS[1],
 };
 
 // recommendations = categories to pick from the user's own rack (one item each)

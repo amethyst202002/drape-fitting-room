@@ -2,12 +2,15 @@
 // GET /api/import-product?url=<product page URL>
 // Reads a shop's product page on the server (no browser CORS limits) and returns
 // { name, brand, price, imageUrl, productType, tags, source }.
-// 1. Shopify stores: reads /products/<handle>.json (title, price + currency, photo).
-// 2. Any other store: reads the page's Open Graph tags and JSON-LD "Product" data.
+// 1. Shopify stores: reads /products/<handle>.json (title, photo) and the page in the shopper's own
+//    country (?country=EG), so the price comes in the currency the shop shows them, not the shop's base one.
+// 2. Any other store: reads the page's JSON-LD "Product" data and Open Graph tags.
+// 3. Pages that build themselves with JavaScript (no product tags): picks the product photo out of the
+//    image links in the page, preferring ones that carry the product's code or name.
 
-const TIMEOUT_MS = 8000;
-const MAX_HTML_BYTES = 2_000_000;
-const UA = 'Mozilla/5.0 (compatible; DrapeImporter/1.0; +https://virtual-fitting-room-topaz.vercel.app)';
+const TIMEOUT_MS = 7000;
+const MAX_HTML_BYTES = 3_000_000;
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 function isPrivateHost(host) {
   const h = host.toLowerCase();
@@ -20,11 +23,14 @@ function isPrivateHost(host) {
     (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 
-async function fetchWithTimeout(url, accept) {
+async function fetchWithTimeout(url, accept, country) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const headers = { 'User-Agent': UA, Accept: accept, 'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8' };
+  // Shopify Markets reads this cookie to show the shop in the shopper's country and currency
+  if (country) headers.Cookie = 'localization=' + country;
   try {
-    return await fetch(url, { headers: { 'User-Agent': UA, Accept: accept }, redirect: 'follow', signal: ctrl.signal });
+    return await fetch(url, { headers, redirect: 'follow', signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -102,29 +108,123 @@ function findJsonLdProduct(html) {
   return null;
 }
 
-async function readHtml(target) {
-  const res = await fetchWithTimeout(target.href, 'text/html,application/xhtml+xml');
+async function readHtml(target, country) {
+  let href = target.href;
+  if (country) {
+    const u = new URL(target.href);
+    u.searchParams.set('country', country);
+    href = u.href;
+  }
+  const res = await fetchWithTimeout(href, 'text/html,application/xhtml+xml', country);
   if (!res.ok) return '';
   const text = await res.text();
   return text.slice(0, MAX_HTML_BYTES);
 }
 
-function fromHtml(html) {
+// A JSON-LD image can be a string, a list, or an ImageObject
+function ldImageUrl(img) {
+  if (!img) return '';
+  if (Array.isArray(img)) return ldImageUrl(img[0]);
+  if (typeof img === 'object') return img.url || img.contentUrl || '';
+  return String(img);
+}
+
+const BAD_IMAGE = /logo|icon|flag|sprite|favicon|banner|placeholder|payment|visa|mastercard|paypal|avatar|badge|social|facebook|instagram|twitter|tiktok|youtube|pinterest|whatsapp|loader|spinner|blank|pixel|tracking|\.svg|\.gif/i;
+const GENERIC_WORDS = new Set(['products', 'product', 'item', 'items', 'collections', 'collection', 'shop', 'store', 'www', 'html', 'index', 'women', 'woman', 'men', 'ladies', 'online', 'buy', 'sale', 'new', 'with', 'and', 'the', 'for', 'gold', 'silver']);
+
+// Words and numbers from the page address that a product photo's address often repeats (a SKU, item number or slug)
+function urlTokens(target) {
+  const parts = decodeURIComponent(target.pathname + ' ' + target.search).toLowerCase().split(/[^a-z0-9]+/);
+  const ids = [], words = [];
+  for (const p of parts) {
+    if (/^\d{5,}$/.test(p)) ids.push(p);
+    else if (p.length >= 4 && !/^\d+$/.test(p) && !GENERIC_WORDS.has(p)) words.push(p);
+  }
+  return { ids, words };
+}
+
+// Every image address written anywhere in the page, including inside JSON the site uses to build itself
+function imageCandidates(html, target) {
+  const text = html.replace(/\\u002[fF]/g, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+  const re = /(?:https?:)?\/\/[^\s"'<>()\\,]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s"'<>()\\]*)?/gi;
+  const seen = new Map();
+  let m, order = 0;
+  while ((m = re.exec(text)) && seen.size < 400) {
+    let u = m[0];
+    if (u.startsWith('//')) u = 'https:' + u;
+    const key = u.split('?')[0];
+    if (seen.has(key)) { seen.get(key).count++; continue; }
+    seen.set(key, { url: u, count: 1, order: order++ });
+  }
+  const { ids, words } = urlTokens(target);
+  const out = [];
+  for (const c of seen.values()) {
+    const lower = c.url.toLowerCase();
+    let score = 0;
+    if (BAD_IMAGE.test(lower)) score -= 12;
+    if (ids.some(id => lower.includes(id))) score += 10;
+    score += Math.min(4, words.filter(w => lower.includes(w)).length);
+    if (/ebayimg\.com\/images\/g\//.test(lower)) score += 6;
+    if (/\/products?\//.test(lower)) score += 3;
+    if (/s-l(1600|1200|960)|1440w|1280w|960w|large|zoom|_1200|_1000|original/.test(lower)) score += 1;
+    if (/thumb|_small|50x|100x|s-l(64|140|225)\b/.test(lower)) score -= 2;
+    if (c.count > 1) score += 1;
+    out.push({ url: c.url, score, order: c.order });
+  }
+  out.sort((a, b) => b.score - a.score || a.order - b.order);
+  return out;
+}
+
+// Price written in the JSON a JavaScript shop builds its page from (e.g. "price":29435 with "currency":"EGP")
+function embeddedPrice(html) {
+  const cur = html.match(/"(?:priceCurrency|currency_code|currencyCode|currency)"\s*:\s*"([A-Z]{3})"/);
+  if (!cur) return null;
+  const near = html.slice(Math.max(0, cur.index - 1500), cur.index + 1500);
+  const p = near.match(/"(?:price|sale_price|salePrice|calculated_price|calculatedPrice|finalPrice|final_price|amount|value)"\s*:\s*"?(\d[\d,]*(?:\.\d+)?)"?/);
+  return p ? { amount: p[1].replace(/,/g, ''), currency: cur[1] } : null;
+}
+
+function fromHtml(html, target) {
   const ld = findJsonLdProduct(html) || {};
-  const offers = Array.isArray(ld.offers) ? ld.offers[0] : (ld.offers || {});
-  const ldImage = Array.isArray(ld.image) ? ld.image[0] : ld.image;
+  const variant = Array.isArray(ld.hasVariant) ? ld.hasVariant[0] || {} : {};
+  let offers = ld.offers || variant.offers || {};
+  if (Array.isArray(offers)) offers = offers[0] || {};
+  if (offers.offers) offers = Array.isArray(offers.offers) ? offers.offers[0] || {} : offers.offers;
   const ldBrand = ld.brand && (typeof ld.brand === 'string' ? ld.brand : ld.brand.name);
-  const amount = metaTag(html, 'product:price:amount') || metaTag(html, 'og:price:amount') || offers.price || (offers.priceSpecification || {}).price;
-  const currency = metaTag(html, 'product:price:currency') || metaTag(html, 'og:price:currency') || offers.priceCurrency;
+  let amount = metaTag(html, 'product:price:amount') || metaTag(html, 'og:price:amount') || offers.price || offers.lowPrice || (offers.priceSpecification || {}).price;
+  let currency = metaTag(html, 'product:price:currency') || metaTag(html, 'og:price:currency') || offers.priceCurrency || (offers.priceSpecification || {}).priceCurrency;
+  if (!amount) {
+    const e = embeddedPrice(html);
+    if (e) { amount = e.amount; currency = e.currency; }
+  }
   const titleTag = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1];
+
+  // Picture: product data first, then the page's share picture, then the best image found in the page
+  const ogImage = metaTag(html, 'og:image:secure_url') || metaTag(html, 'og:image') || metaTag(html, 'twitter:image') || metaTag(html, 'twitter:image:src');
+  const linkImage = (html.match(/<link[^>]+rel=["']image_src["'][^>]*href=["']([^"']+)["']/i) || [])[1];
+  const itempropImage = (html.match(/<(?:img|meta|link)[^>]+itemprop=["']image["'][^>]*(?:src|content|href)=["']([^"']+)["']/i) || [])[1];
+  let imageUrl = decodeEntities(ldImageUrl(ld.image) || ldImageUrl(variant.image));
+  if (!imageUrl && ogImage && !BAD_IMAGE.test(ogImage)) imageUrl = ogImage;
+  if (!imageUrl && itempropImage && !BAD_IMAGE.test(itempropImage)) imageUrl = decodeEntities(itempropImage);
+  if (!imageUrl && linkImage && !BAD_IMAGE.test(linkImage)) imageUrl = decodeEntities(linkImage);
+  if (!imageUrl) {
+    const best = imageCandidates(html, target)[0];
+    if (best && best.score >= 3) imageUrl = best.url;
+  }
   return {
     name: decodeEntities(ld.name) || metaTag(html, 'og:title') || metaTag(html, 'twitter:title') || decodeEntities(titleTag),
     vendor: decodeEntities(ldBrand),
     siteName: metaTag(html, 'og:site_name'),
     price: formatPrice(String(amount || '').replace(/,/g, ''), currency),
-    imageUrl: (typeof ldImage === 'object' && ldImage ? ldImage.url : ldImage) || metaTag(html, 'og:image') || metaTag(html, 'twitter:image'),
-    productType: decodeEntities(ld.category),
+    hasCurrency: !!currency,
+    imageUrl,
+    productType: decodeEntities(typeof ld.category === 'string' ? ld.category : ''),
   };
+}
+
+// Pages that say they are a bot check rather than the product
+function looksBlocked(html) {
+  return /pardon our interruption|access denied|are you a robot|captcha|checking your browser|just a moment\.\.\./i.test(html.slice(0, 20000));
 }
 
 module.exports = async (req, res) => {
@@ -142,31 +242,43 @@ module.exports = async (req, res) => {
   }
 
   const host = target.hostname.replace(/^www\./, '');
+  // The shopper's country (Vercel adds it from their connection), so shops that change currency by country show theirs
+  const rawCountry = String((req.query && req.query.country) || req.headers['x-vercel-ip-country'] || '').toUpperCase();
+  const country = /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : '';
+  const maybeShopify = /\/products\//.test(target.pathname);
   try {
-    // Shopify JSON and the page HTML in parallel; HTML gives the store name and covers non-Shopify shops.
+    // Shopify JSON and the page HTML in parallel; HTML gives the store name, the local price, and covers non-Shopify shops.
     const [shop, html] = await Promise.all([
       tryShopify(target).catch(() => null),
-      readHtml(target).catch(() => ''),
+      readHtml(target, maybeShopify ? country : '').catch(() => ''),
     ]);
-    const page = html ? fromHtml(html) : {};
+    const blocked = html && looksBlocked(html) && !findJsonLdProduct(html);
+    if (req.query && req.query.debug === '1') { // TEMP-DEBUG
+      const pi = []; const re = /price/gi; let mm; while ((mm = re.exec(html)) && pi.length < 12) pi.push(html.slice(Math.max(0, mm.index - 80), mm.index + 120));
+      return res.end(JSON.stringify({ country, len: html.length, blocked, head: html.slice(0, 600), shop, page: html ? fromHtml(html, target) : null, cands: html ? imageCandidates(html, target).slice(0, 8) : [], prices: pi }));
+    }
+    const page = html && !blocked ? fromHtml(html, target) : {};
     const name = (shop && shop.name) || page.name;
     if (!name) {
       res.statusCode = 404;
-      return res.end(JSON.stringify({ error: 'Could not read product details from that page.' }));
+      return res.end(JSON.stringify({ error: blocked ? 'That shop blocks apps from reading its pages.' : 'Could not read product details from that page.', blocked: !!blocked }));
     }
     let imageUrl = (shop && shop.imageUrl) || page.imageUrl || null;
     if (imageUrl && imageUrl.startsWith('//')) imageUrl = 'https:' + imageUrl;
     if (imageUrl && imageUrl.startsWith('/')) imageUrl = target.origin + imageUrl;
+    if (imageUrl && imageUrl.startsWith('http://')) imageUrl = 'https://' + imageUrl.slice(7);
+    // The page's price is in the currency the shop shows this shopper; Shopify's JSON is in the shop's base currency
+    const price = (page.price && page.hasCurrency) ? page.price : ((shop && shop.price) || page.price || '');
     const result = {
       name,
       brand: page.siteName || (shop && shop.vendor) || page.vendor || host,
-      price: (shop && shop.price) || page.price || '',
+      price,
       imageUrl,
       productType: (shop && shop.productType) || page.productType || '',
       tags: (shop && shop.tags) || '',
       source: shop ? 'shopify' : 'page',
     };
-    res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.statusCode = 200;
     return res.end(JSON.stringify(result));
   } catch (e) {

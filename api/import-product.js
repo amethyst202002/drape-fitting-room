@@ -30,7 +30,7 @@ function isPrivateHost(host) {
 async function fetchWithTimeout(url, accept, country, ua) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  const headers = { 'User-Agent': ua || UA, Accept: accept, 'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8' };
+  const headers = { 'User-Agent': ua || UA, Accept: accept };
   // Shopify Markets reads this cookie to show the shop in the shopper's country and currency
   if (country) headers.Cookie = 'localization=' + country;
   try {

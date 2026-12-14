@@ -97,6 +97,23 @@ function App() {
     showToast('Removed from your rack');
   }, [showToast]);
 
+  // Change a piece's name, shop, price or link (everywhere it appears)
+  const handleUpdateItem = useCallback((id, d) => {
+    const fix = (list) => list.map(i => {
+      if (i.id !== id) return i;
+      const next = { ...i };
+      if (d.name) next.name = d.name;
+      next.brand = d.shop || (i.owned ? 'My Closet' : (i.isScreenshot ? 'Added picture' : i.brand));
+      next.price = d.price || (i.owned ? i.price : (i.isScreenshot ? 'See original' : 'See site'));
+      next.sourceUrl = /^https?:\/\//i.test(d.link || '') ? d.link : (d.link === '' ? '' : i.sourceUrl);
+      return next;
+    });
+    setUniversalRack(fix);
+    setVirtualCloset(fix);
+    setActiveOutfit(fix);
+    showToast('Saved');
+  }, [showToast]);
+
   // Move every piece in one category to another (used when a custom category is deleted)
   const recategorize = (from, to) => {
     const fix = (list) => list.map(i => i.category === from ? { ...i, category: to, styling_type: stylingTypeFor(to) } : i);
@@ -144,19 +161,20 @@ function App() {
     setCurrentScreen('fitting-room');
   }, []);
 
-  const handleImportScreenshot = useCallback(({ file, dataUrl, category }) => {
+  const handleImportScreenshot = useCallback(({ file, dataUrl, category, details }) => {
     // The dataUrl IS the image — use it directly so the item shows the real screenshot
-    const name = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') || 'Screenshot Item';
+    const d = details || {};
+    const name = d.name || file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ') || 'Screenshot Item';
     const newItem = {
       id: 'screenshot-' + Date.now(),
       name: name.charAt(0).toUpperCase() + name.slice(1),
-      brand: 'Added picture',
-      price: 'See original',
+      brand: d.shop || 'Added picture',
+      price: d.price || 'See original',
       category: category || 'top',
       styling_type: stylingTypeFor(category),
       owned: false,
       imageUrl: dataUrl,
-      sourceUrl: '',
+      sourceUrl: /^https?:\/\//i.test(d.link || '') ? d.link : '',
       isScreenshot: true,
     };
     setUniversalRack(prev => [newItem, ...prev]);
@@ -253,6 +271,7 @@ function App() {
           onAddItem={handleAddItem}
           onRemoveItem={handleRemoveItem}
           onDeleteItem={handleDeleteItem}
+          onUpdateItem={handleUpdateItem}
           onAddCategory={handleAddCategory}
           onDeleteCategory={handleDeleteCategory}
           onSetCategoryBase={handleSetCategoryBase}

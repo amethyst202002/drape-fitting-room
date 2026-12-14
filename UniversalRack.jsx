@@ -203,7 +203,73 @@ function CategoryPicker({ value, onChange, onAddCategory, onDeleteCategory, onSe
   );
 }
 
-function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase }) {
+// Optional shop details for a piece: name, shop, price and the link to it.
+// "Read from the picture" asks the AI to read them off a screenshot (a fraction of a cent each time she taps it);
+// pasting a shop link fills in the shop and price from the page when those boxes are still empty.
+function ShopDetailsFields({ value, onChange, picture }) {
+  const [reading, setReading] = useState(false);
+  const [note, setNote] = useState('');
+  const canRead = typeof picture === 'string' && picture.indexOf('data:image/') === 0;
+  const set = (k, v) => onChange(prev => ({ ...prev, [k]: v }));
+  const fillEmpty = (found) => onChange(prev => {
+    const next = { ...prev };
+    ['name', 'shop', 'price'].forEach(k => { if (found[k] && !String(next[k] || '').trim()) next[k] = found[k]; });
+    return next;
+  });
+  const readPicture = async () => {
+    if (!canRead || reading) return;
+    setReading(true); setNote('');
+    try {
+      const r = await fetch('/api/read-picture', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ image: picture }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) setNote(d.error || "Couldn't read this picture. You can type them in.");
+      else if (!d.shop && !d.price && !d.name) setNote("I couldn't see a shop name or price in this picture. You can type them in.");
+      else { fillEmpty(d); setNote('Filled in from the picture. Check they look right.'); }
+    } catch (e) { setNote("Couldn't read this picture. You can type them in."); }
+    setReading(false);
+  };
+  const lookupLink = async (url) => {
+    if (!/^https?:\/\/\S+\.\S+/i.test(url || '')) return;
+    if (value.shop && value.price) return;
+    try {
+      const r = await fetch('/api/import-product?url=' + encodeURIComponent(url));
+      if (!r.ok) { if (!value.shop) set('shop', domainOf(url)); return; }
+      const d = await r.json();
+      fillEmpty({ name: d.name, shop: d.brand || domainOf(url), price: d.price });
+    } catch (e) { if (!value.shop) set('shop', domainOf(url)); }
+  };
+  const box = { width:'100%', padding:'9px 11px', borderRadius:'var(--radius-sm)', border:'1px solid var(--color-border)', fontSize:'0.85rem', outline:'none' };
+  const lab = { display:'block', fontSize:'0.68rem', color:'var(--color-text-muted)', margin:'8px 0 3px' };
+  return (
+    <div style={{ margin:'2px 0 12px' }}>
+      {canRead && (
+        <button type="button" onClick={readPicture} disabled={reading}
+          style={{ width:'100%', padding:'9px', borderRadius:'var(--radius-md)', border:'1px dashed var(--color-gold)', background:'transparent', color:'var(--color-gold)', fontSize:'0.82rem', fontWeight:600, cursor: reading ? 'wait' : 'pointer' }}>
+          {reading ? 'Reading the picture…' : '✨ Read shop and price from the picture'}
+        </button>
+      )}
+      {note && <div role="status" style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', marginTop:'6px' }}>{note}</div>}
+      <label style={lab} htmlFor="sd-name">Name (optional)</label>
+      <input id="sd-name" style={box} value={value.name || ''} onChange={e => set('name', e.target.value)} placeholder="e.g. Linen wide-leg pants" />
+      <div style={{ display:'flex', gap:'8px' }}>
+        <div style={{ flex:1.4, minWidth:0 }}>
+          <label style={lab} htmlFor="sd-shop">Shop (optional)</label>
+          <input id="sd-shop" style={box} value={value.shop || ''} onChange={e => set('shop', e.target.value)} placeholder="e.g. Zara" />
+        </div>
+        <div style={{ flex:1, minWidth:0 }}>
+          <label style={lab} htmlFor="sd-price">Price (optional)</label>
+          <input id="sd-price" style={box} value={value.price || ''} onChange={e => set('price', e.target.value)} placeholder="e.g. EGP 1,200" />
+        </div>
+      </div>
+      <label style={lab} htmlFor="sd-link">Link to it (optional)</label>
+      <input id="sd-link" style={box} type="url" inputMode="url" value={value.link || ''} placeholder="Paste the shop link"
+        onChange={e => set('link', e.target.value)} onBlur={e => lookupLink(e.target.value.trim())}
+        onPaste={e => { const t = (e.clipboardData && e.clipboardData.getData('text/plain') || '').trim(); if (t) setTimeout(() => lookupLink(t), 0); }} />
+    </div>
+  );
+}
+
+function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onUpdateItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase }) {
   const collections = shopCollections(rack);
   const [chosenFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
@@ -211,6 +277,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
   const [importUrl, setImportUrl] = useState('');
   const [importedItem, setImportedItem] = useState(null);
   const [pendingPhoto, setPendingPhoto] = useState(null);   // an uploaded photo waiting for "what is it?"
+  const [editing, setEditing] = useState(null);             // a piece whose name, shop, price or link is being changed
   const [importError, setImportError] = useState('');
   const [pasteHint, setPasteHint] = useState('');
   const fileInputRef = useRef(null);
@@ -360,15 +427,26 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
     setTimeout(() => setPasteHint(''), 4000);
   };
 
+  const startEdit = (item) => setEditing({ id: item.id, picture: item.imageUrl, owned: item.owned,
+    name: item.name || '', shop: item.owned ? '' : (item.brand === 'Added picture' ? '' : (item.brand || '')),
+    price: /^see /i.test(item.price || '') ? '' : (item.price || ''), link: item.sourceUrl || '' });
+  const saveEdit = () => {
+    if (!editing || !onUpdateItem) return;
+    const t = (v) => (v || '').trim();
+    onUpdateItem(editing.id, { name: t(editing.name), shop: t(editing.shop), price: t(editing.price), link: t(editing.link) });
+    setEditing(null);
+  };
+
   const confirmDelete = (item) => {
     if (onDeleteItem && window.confirm('Remove "' + item.name + '" from your ' + (item.owned ? 'closet' : 'rack') + '?')) onDeleteItem(item.id);
   };
 
   const addPendingPhoto = () => {
     if (!pendingPhoto) return;
-    const { kind, file, dataUrl, category } = pendingPhoto;
-    if (kind === 'own') onUploadOwn({ file, dataUrl, category });
-    else onImportScreenshot({ file, dataUrl, category });
+    const { kind, file, dataUrl, category, name, shop, price, link } = pendingPhoto;
+    const details = { name: (name || '').trim(), shop: (shop || '').trim(), price: (price || '').trim(), link: (link || '').trim() };
+    if (kind === 'own') onUploadOwn({ file, dataUrl, category, details });
+    else onImportScreenshot({ file, dataUrl, category, details });
     setPendingPhoto(null);
   };
 
@@ -554,6 +632,10 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
                   <button aria-label={'Remove ' + item.name} title="Remove from rack" style={s.trashBtn}
                     onClick={(e) => { e.stopPropagation(); confirmDelete(item); }}>🗑</button>
                 )}
+                {onUpdateItem && (
+                  <button aria-label={'Edit name, shop and price of ' + item.name} title="Edit name, shop and price" style={{ ...s.trashBtn, top:'42px' }}
+                    onClick={(e) => { e.stopPropagation(); startEdit(item); }}>✎</button>
+                )}
                 <button
                   style={s.addBtn(inOutfit)}
                   onClick={(e) => { e.stopPropagation(); inOutfit ? onRemoveItem(item.id) : onAddItem(item); }}
@@ -683,10 +765,25 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
             </div>
             <CategoryPicker value={pendingPhoto.category} onChange={(v) => setPendingPhoto(prev => ({ ...prev, category: v }))}
               onAddCategory={onAddCategory} onDeleteCategory={onDeleteCategory} onSetCategoryBase={onSetCategoryBase} />
+            {pendingPhoto.kind !== 'own' && (
+              <ShopDetailsFields value={pendingPhoto} onChange={setPendingPhoto} picture={pendingPhoto.dataUrl} />
+            )}
             <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={addPendingPhoto}>
               {pendingPhoto.kind === 'own' ? 'Add to My Closet' : 'Add to Rack'}
             </button>
             <button style={{ ...s.outlineBtn }} onClick={() => setPendingPhoto(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {/* Change a piece's name, shop, price or link */}
+      {editing && (
+        <div style={s.overlay} onClick={() => setEditing(null)}>
+          <div style={s.sheet} onClick={e => e.stopPropagation()} role="dialog" aria-label="Edit piece">
+            <div style={s.handle} />
+            <div style={s.sheetTitle}>Edit details</div>
+            <ShopDetailsFields value={editing} onChange={setEditing} picture={editing.picture} />
+            <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={saveEdit}>Save</button>
+            <button style={{ ...s.outlineBtn }} onClick={() => setEditing(null)}>Cancel</button>
           </div>
         </div>
       )}

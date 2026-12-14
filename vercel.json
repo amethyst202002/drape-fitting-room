@@ -1,5 +1,10 @@
 {
   "functions": {
-    "api/try-on.js": { "maxDuration": 120 }
+    "api/try-on.js": {
+      "maxDuration": 120
+    },
+    "api/read-picture.js": {
+      "maxDuration": 60
+    }
   }
 }

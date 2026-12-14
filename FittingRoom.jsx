@@ -17,15 +17,21 @@ function orderForLayering(items) {
 }
 const MAX_LOOK_PIECES = 10;
 
-// Ways to wear a hijab. "Tight Wrap" and "Turkish Style" keep their old names so earlier choices still work.
+// Ways to wear a hijab. Every style covers the hair, neck and chest. "Tight Wrap" and "Turkish Style" keep their old
+// names so earlier choices still work; a style that was removed (like the turban) falls back to the first one.
+const HIJAB_COVER = ', fully covering the hair, ears, neck and chest, with no neck showing';
 const HIJAB_STYLES = [
-  { value:'Loose Drape',    label:'Loose drape',      prompt:'wear it as a loosely draped hijab covering the hair and neck, the ends falling softly over the shoulders' },
-  { value:'Tight Wrap',     label:'Classic wrap',     prompt:'wear it as a classic hijab wrapped neatly around the head and neck, covering the hair, with one end crossed over the shoulder' },
-  { value:'Pinned',         label:'Pinned under chin', prompt:'wear it as a hijab pinned under the chin, framing the face, covering the hair, the fabric falling straight over the chest' },
-  { value:'Turkish Style',  label:'Turkish style',    prompt:'wear it as a Turkish-style hijab: structured over the head, pinned under the chin, with the fabric covering the neck and chest' },
-  { value:'Shayla',         label:'Shayla wrap',      prompt:'wear it as a long rectangular shayla, one end draped over the head and the other wrapped loosely around the neck and over the shoulder' },
-  { value:'Turban',         label:'Turban',           prompt:'wear it as a turban-style head wrap tied at the back of the head, covering the hair, with the neck showing' },
+  { value:'Loose Drape',   label:'Loose drape',       prompt:'wear it as a loosely draped hijab, the fabric falling softly over the shoulders and chest' + HIJAB_COVER },
+  { value:'Front Tails',   label:'Two ends in front', prompt:'wear it as a hijab with both ends hanging down straight in front over the chest, one on each side' + HIJAB_COVER },
+  { value:'Tight Wrap',    label:'Classic wrap',      prompt:'wear it as a classic hijab wrapped neatly around the head and neck, one end brought over the opposite shoulder' + HIJAB_COVER },
+  { value:'Pinned',        label:'Pinned under chin', prompt:'wear it as a hijab pinned under the chin, framing the face, the fabric falling straight down over the chest' + HIJAB_COVER },
+  { value:'Turkish Style', label:'Turkish style',     prompt:'wear it as a Turkish-style hijab, structured over the head and pinned under the chin, the fabric spread over the neck and chest' + HIJAB_COVER },
+  { value:'Shayla',        label:'Shayla wrap',       prompt:'wear it as a long shayla, one end over the head and the other wrapped around the neck and laid over the shoulder' + HIJAB_COVER },
 ];
+
+function hijabStyleOf(opts) {
+  return HIJAB_STYLES.find(h => h.value === (opts && opts.drapeStyle)) || HIJAB_STYLES[0];
+}
 
 // The styling type an item gets from its category (so imported and custom pieces get it too)
 function stylingKind(item) {
@@ -37,7 +43,7 @@ function tryOnPrompt(item, opts) {
   if (stylingKind(item) === 'tuckable') return opts.tucked ? 'tuck in the top' : 'wear the top untucked';
   if (stylingKind(item) === 'openable') return opts.open === false ? 'wear the jacket closed' : 'wear the jacket open';
   if (stylingKind(item) === 'hijab_style') {
-    const style = HIJAB_STYLES.find(h => h.value === (opts.drapeStyle || 'Loose Drape')) || HIJAB_STYLES[0];
+    const style = hijabStyleOf(opts);
     return style.prompt;
   }
   return '';
@@ -57,7 +63,13 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
   const savedLooksRef                       = useRef(null);
   const [showModelModal, setShowModelModal] = useState(false);
   const [showCompare, setShowCompare]       = useState(false);
-  const [compareIndices]                    = useState([0, 1]);
+  const [compareIndices, setCompareIndices] = useState([0, 1]);
+  const [compareSlot, setCompareSlot]       = useState(1);      // which side the next picked look goes to
+  const pickCompare = (gi) => {
+    if (compareIndices.indexOf(gi) !== -1) return;
+    const next = compareIndices.slice(); next[compareSlot] = gi;
+    setCompareIndices(next); setCompareSlot(1 - compareSlot);
+  };
   const intervalRef                         = useRef(null);
 
   useEffect(() => () => clearInterval(intervalRef.current), []);
@@ -472,7 +484,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
                   <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', marginBottom:'6px', textTransform:'uppercase', letterSpacing:'0.06em' }}>How to wear it</div>
                   <div style={{ display:'flex', flexWrap:'wrap', gap:'6px' }}>
                     {HIJAB_STYLES.map(h => {
-                      const active = (opts.drapeStyle || 'Loose Drape') === h.value;
+                      const active = hijabStyleOf(opts).value === h.value;
                       return (
                         <button key={h.value} aria-pressed={active} onClick={() => onUpdateStylingOption(item.id, 'drapeStyle', h.value)} style={chip(active)}>{h.label}</button>
                       );
@@ -584,25 +596,45 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
 
       {/* Compare Overlay */}
       {showCompare && generations.length >= 2 && (
-        <div style={{ position:'fixed', inset:0, zIndex:110, background:'#111', display:'flex', flexDirection:'column' }}>
+        <div role="dialog" aria-label="Compare Fits" style={{ position:'fixed', inset:0, zIndex:110, background:'#111', display:'flex', flexDirection:'column' }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'14px 16px', background:'rgba(0,0,0,0.8)' }}>
             <div style={{ color:'white', fontFamily:'var(--font-display)', fontSize:'1.1rem' }}>Compare Fits</div>
-            <button onClick={() => setShowCompare(false)} style={{ background:'none', border:'none', color:'white', fontSize:'1.5rem', cursor:'pointer' }}>×</button>
+            <button onClick={() => setShowCompare(false)} aria-label="Close" style={{ background:'none', border:'none', color:'white', fontSize:'1.5rem', cursor:'pointer' }}>×</button>
           </div>
-          <div style={{ display:'flex', flex:1, overflow:'hidden' }}>
-            {[compareIndices[0], compareIndices[1]].map((idx, i) => {
-              const gen = generations[idx] || generations[0];
+          {/* The two looks side by side and close together, the whole figure showing, labels underneath */}
+          <div style={{ flex:1, minHeight:0, display:'flex', justifyContent:'center', gap:'10px', padding:'12px' }}>
+            {compareIndices.map((idx, i) => {
+              const gen = generations[idx] || generations[i] || generations[0];
               return (
-                <div key={i} style={{ flex:1, position:'relative' }}>
-                  <img referrerPolicy="no-referrer" src={gen.imageUrl} alt={gen.label} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
-                  <div style={{ position:'absolute', bottom:0, left:0, right:0, background:'rgba(0,0,0,0.6)', color:'white', padding:'10px 12px' }}>
-                    <div style={{ fontSize:'0.8rem', fontWeight:600 }}>{gen.label}</div>
+                <div key={i} className="compare-look" style={{ flex:'0 1 auto', maxWidth:'calc(50% - 5px)', minWidth:0, display:'flex', flexDirection:'column', alignItems:'center' }}>
+                  <div style={{ flex:1, minHeight:0, display:'flex', alignItems:'center', justifyContent:'center' }}>
+                    <img referrerPolicy="no-referrer" src={gen.imageUrl} alt={gen.label || 'Look'} onClick={() => setZoomImage(gen.imageUrl)}
+                      style={{ maxWidth:'100%', maxHeight:'calc(100vh - 210px)', objectFit:'contain', display:'block', borderRadius:'8px', cursor:'zoom-in' }} />
+                  </div>
+                  <div style={{ color:'white', textAlign:'center', padding:'8px 4px 0' }}>
+                    <div style={{ fontSize:'0.8rem', fontWeight:600 }}>{gen.label || 'Look'}</div>
                     <div style={{ fontSize:'0.65rem', opacity:0.7, marginTop:'2px' }}>{formatRelTime(gen.timestamp)}</div>
                   </div>
                 </div>
               );
             })}
           </div>
+          {generations.length > 2 && (
+            <div style={{ padding:'8px 0 12px', background:'rgba(0,0,0,0.6)' }}>
+              <div style={{ color:'rgba(255,255,255,0.7)', fontSize:'0.7rem', margin:'0 12px 6px' }}>Tap a look to compare it ({compareSlot === 0 ? 'left' : 'right'} side next)</div>
+              <ScrollRow style={{ gap:'8px', padding:'0 12px' }}>
+                {generations.map((g, gi) => {
+                  const picked = compareIndices.indexOf(gi) !== -1;
+                  return (
+                    <button key={g.id || gi} onClick={() => pickCompare(gi)} aria-pressed={picked} aria-label={'Compare look ' + (gi + 1)}
+                      style={{ flexShrink:0, padding:0, background:'none', border: picked ? '2px solid var(--color-gold)' : '2px solid transparent', borderRadius:'8px', cursor:'pointer' }}>
+                      <img referrerPolicy="no-referrer" src={g.imageUrl} alt="" draggable="false" style={{ width:'48px', height:'64px', objectFit:'cover', borderRadius:'6px', display:'block' }} />
+                    </button>
+                  );
+                })}
+              </ScrollRow>
+            </div>
+          )}
         </div>
       )}
     </div>

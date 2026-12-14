@@ -67,13 +67,26 @@ Evening boutique: aubergine ground, brass accents, serif display type. Tokens li
 | Display Font | Bodoni Moda |
 | Body Font | Manrope |
 
-## Switching on real try-on (Gemini or FASHN)
+## Switching on real try-on (OpenRouter, Gemini or FASHN)
 
 "Visualize Fit" sends your uploaded photo and the garments to a try-on service through `api/try-on.js`.
 The styling toggles (tuck, open/closed jacket, hijab style) are sent as instructions.
-It stays off until ONE key is added in Vercel. If both keys are there, Gemini is used.
+It stays off until ONE key is added in Vercel. If more than one is there, OpenRouter is used first, then Gemini, then FASHN.
 
-### Option A: Gemini (Google), recommended to start
+### Option A: OpenRouter (pays from your OpenRouter credit)
+Uses Google's Nano Banana 2.1 image model (`google/gemini-nano-banana-2.1`) through OpenRouter and dresses
+the whole outfit, hijab, shoes, bags and jewellery included, in one picture. About $0.034 per look at 1K.
+Failed pictures are not charged.
+
+1. At openrouter.ai, add credit, then open Keys and create a key.
+2. In Vercel open the `virtual-fitting-room` project, then Settings, then Environment Variables.
+3. Add a variable named `OPENROUTER_API_KEY` with the key as its value (Production and Preview).
+4. Redeploy (Deployments, then the latest one, then Redeploy).
+
+Optional: `OPENROUTER_MODEL` picks a different OpenRouter image model, for example
+`google/gemini-nano-banana-3`. If you run out of credit, the app says so.
+
+### Option B: Gemini (Google)
 Dresses the whole outfit, hijab included, in one picture. About $0.034 per look (1K image,
 model `gemini-nano-banana-2.1`). Image models have no free tier in the API, so the key needs billing:
 Google asks for a $5 minimum prepay the first time.
@@ -87,7 +100,7 @@ Google asks for a $5 minimum prepay the first time.
 Optional: `GEMINI_IMAGE_MODEL` picks a different Gemini image model (for example `gemini-3-pro-image`,
 higher quality at about $0.134 per look).
 
-### Option B: FASHN
+### Option C: FASHN
 A dedicated try-on model. Dresses one piece at a time, about $0.075 per piece, $7.50 minimum top-up.
 It does clothing only, so with FASHN the app dresses the clothes and says which shoes, bags, belts or jewellery it left out. Gemini places all of them.
 Create an API key in the FASHN app (API section), then add it in Vercel as `FASHN_API_KEY` the same way.

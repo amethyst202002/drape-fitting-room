@@ -893,9 +893,9 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
       let current = modelConfig.imageUrl;
       // Mannequin pictures live on this site: send them as image data so the try-on service gets the picture itself
       if (current.charAt(0) === '/') current = await toDataUrl(current);
-      if (info.provider === 'gemini') {
-        // Gemini dresses the whole outfit in one go
-        setProgressText('Dressing ' + pieces.length + (pieces.length === 1 ? ' piece' : ' pieces') + ' with Gemini');
+      if (info.provider === 'gemini' || info.provider === 'openrouter') {
+        // Gemini (directly or through OpenRouter) dresses the whole outfit in one go
+        setProgressText('Dressing ' + pieces.length + (pieces.length === 1 ? ' piece' : ' pieces') + (info.provider === 'openrouter' ? ' with Nano Banana' : ' with Gemini'));
         const r = await fetch('/api/try-on', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -935,7 +935,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
     } catch (e) {
       if (e.message !== 'cancelled') {
         setNotice(e.code === 'not_configured'
-          ? 'Real try-on isn\'t switched on yet. It starts working once a Gemini or FASHN API key is added in Vercel (see the README).'
+          ? 'Real try-on isn\'t switched on yet. It starts working once an OpenRouter, Gemini or FASHN API key is added in Vercel (see the README).'
           : e.message);
       }
     } finally {

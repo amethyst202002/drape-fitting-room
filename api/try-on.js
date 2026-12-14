@@ -1,14 +1,16 @@
 // api/try-on.js — Vercel serverless function for real virtual try-on
 //
-// Two services are supported. Add ONE key in Vercel (Project → Settings → Environment Variables):
-//   GEMINI_API_KEY = a Google AI Studio key with billing turned on   (used first if present)
-//   FASHN_API_KEY  = a FASHN key (app.fashn.ai → API)                (used if there is no Gemini key)
-// Optional: GEMINI_IMAGE_MODEL to pick another Gemini image model (default gemini-nano-banana-2.1).
+// Three services are supported. Add ONE key in Vercel (Project → Settings → Environment Variables):
+//   OPENROUTER_API_KEY = an OpenRouter key (openrouter.ai → Keys), paid from OpenRouter credit (used first)
+//   GEMINI_API_KEY     = a Google AI Studio key with billing turned on             (used if no OpenRouter key)
+//   FASHN_API_KEY      = a FASHN key (app.fashn.ai → API)                          (used if neither of the above)
+// Optional: OPENROUTER_MODEL picks another OpenRouter image model (default google/gemini-nano-banana-2.1,
+//           e.g. google/gemini-nano-banana-3). GEMINI_IMAGE_MODEL does the same for a Gemini key.
 // Without a key the app shows "try-on isn't switched on yet" and nothing is charged.
 //
-// GET  /api/try-on?provider=1                    → { provider: 'gemini' | 'fashn' | null }
+// GET  /api/try-on?provider=1                    → { provider: 'openrouter' | 'gemini' | 'fashn' | null }
 //
-// Gemini (whole outfit in one call, about $0.034 per look at 1K):
+// OpenRouter and Gemini (whole outfit in one call, about $0.034 per look at 1K with Nano Banana 2.1):
 // POST /api/try-on { modelImage, isMannequin, items:[{ imageUrl, name, category, prompt }] } → { status:'completed', imageUrl }
 //
 // FASHN (one garment per call; the app layers piece by piece, about $0.075 per piece; clothes only,
@@ -19,6 +21,9 @@
 // Images are https URLs or data:image/... (photos are shrunk in the browser first).
 
 const FASHN = 'https://api.fashn.ai/v1';
+const OPENROUTER = 'https://openrouter.ai/api/v1/images';
+const OPENROUTER_DEFAULT_MODEL = 'google/gemini-nano-banana-2.1';
+const OPENROUTER_TIMEOUT_MS = 110000;
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const GEMINI_DEFAULT_MODEL = 'gemini-nano-banana-2.1';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-image';
@@ -139,20 +144,29 @@ async function callGemini(key, model, parts) {
   return { r, data };
 }
 
-async function geminiTryOn(key, body, res) {
+// Check a whole-outfit request and load its pictures. Sends the error itself and returns null on a problem.
+async function prepareOutfit(body, res) {
   const { modelImage } = body;
   const items = Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : [];
   if (!okImage(modelImage) || items.length === 0 || !items.every(it => it && okImage(it.imageUrl))) {
-    return send(res, 400, { error: 'bad_image', message: 'A photo of you and at least one photo of a piece are needed.' });
+    send(res, 400, { error: 'bad_image', message: 'A photo of you and at least one photo of a piece are needed.' });
+    return null;
   }
   let images;
   try {
     images = await Promise.all([modelImage, ...items.map(it => it.imageUrl)].map(toInlineImage));
   } catch (e) {
-    return send(res, 400, { error: 'bad_image', message: 'One of the piece photos could not be loaded. Try importing it again or uploading the photo.' });
+    send(res, 400, { error: 'bad_image', message: 'One of the piece photos could not be loaded. Try importing it again or uploading the photo.' });
+    return null;
   }
   const clean = items.map(it => ({ name: it.name, category: it.category, prompt: String(it.prompt || '').slice(0, MAX_PROMPT) }));
-  const parts = [{ text: geminiPrompt(clean, body.isMannequin === true) }, ...images];
+  return { prompt: geminiPrompt(clean, body.isMannequin === true), images };
+}
+
+async function geminiTryOn(key, body, res) {
+  const prep = await prepareOutfit(body, res);
+  if (!prep) return;
+  const parts = [{ text: prep.prompt }, ...prep.images];
 
   const chosen = process.env.GEMINI_IMAGE_MODEL || GEMINI_DEFAULT_MODEL;
   let { r, data } = await callGemini(key, chosen, parts);
@@ -175,6 +189,58 @@ async function geminiTryOn(key, body, res) {
   }
   const img = out.inlineData || out.inline_data;
   return send(res, 200, { status: 'completed', imageUrl: 'data:' + (img.mimeType || img.mime_type || 'image/png') + ';base64,' + img.data });
+}
+
+// ── OpenRouter ──────────────────────────────────────────────────────────────
+// Uses OpenRouter's Image API: POST /api/v1/images { model, prompt, input_references, aspect_ratio, resolution }
+// → { data: [{ b64_json, media_type }] }. Failed generations are not billed.
+
+async function openRouterTryOn(key, body, res) {
+  const prep = await prepareOutfit(body, res);
+  if (!prep) return;
+  const model = (process.env.OPENROUTER_MODEL || OPENROUTER_DEFAULT_MODEL).trim();
+  const refs = prep.images.map(p => ({ type: 'image_url', image_url: { url: 'data:' + p.inlineData.mimeType + ';base64,' + p.inlineData.data } }));
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), OPENROUTER_TIMEOUT_MS);
+  let r, data;
+  try {
+    r = await fetch(OPENROUTER, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + key,
+        'X-Title': 'DRAPE Virtual Fitting Room',
+      },
+      body: JSON.stringify({ model, prompt: prep.prompt, input_references: refs, aspect_ratio: '3:4', resolution: '1K', n: 1 }),
+      signal: ctrl.signal,
+    });
+    data = await r.json().catch(() => ({}));
+  } catch (e) {
+    const timedOut = e && e.name === 'AbortError';
+    return send(res, 504, { error: 'start_failed', message: timedOut
+      ? 'OpenRouter took too long to make the picture. Please try again.'
+      : 'Could not reach OpenRouter. Please try again in a moment.' });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!r.ok) {
+    const err = (data && data.error) || {};
+    const msg = String(err.message || data.message || ('OpenRouter error ' + r.status));
+    let friendly = 'The OpenRouter try-on did not work: ' + msg.slice(0, 200);
+    if (r.status === 401) friendly = 'The OpenRouter key in Vercel was not accepted. Please check OPENROUTER_API_KEY.';
+    else if (r.status === 402 || /credit|insufficient|balance/i.test(msg)) friendly = 'Your OpenRouter account is out of credit. Add credit at openrouter.ai, then try again.';
+    else if (r.status === 404 || (r.status === 400 && /model/i.test(msg))) friendly = 'OpenRouter does not know the model "' + model + '". Check OPENROUTER_MODEL in Vercel.';
+    else if (r.status === 403 || /moderat|safety|flagged/i.test(msg)) friendly = 'OpenRouter declined to make this picture. Try a different photo or garment.';
+    else if (r.status === 429) friendly = 'OpenRouter is busy right now. Please wait a moment and try again.';
+    return send(res, r.status === 401 ? 401 : 502, { error: r.status === 402 ? 'no_credit' : 'start_failed', message: friendly });
+  }
+
+  const out = Array.isArray(data.data) ? data.data.find(d => d && (d.b64_json || d.url)) : null;
+  if (!out) return send(res, 502, { error: 'no_image', message: 'OpenRouter did not return a picture this time. Please try again.' });
+  const imageUrl = out.b64_json ? 'data:' + (out.media_type || 'image/png') + ';base64,' + out.b64_json : out.url;
+  return send(res, 200, { status: 'completed', imageUrl });
 }
 
 // ── FASHN ───────────────────────────────────────────────────────────────────
@@ -214,18 +280,20 @@ async function fashnStatus(key, id, res) {
 // ── Handler ─────────────────────────────────────────────────────────────────
 
 module.exports = async (req, res) => {
+  const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
   const geminiKey = process.env.GEMINI_API_KEY;
   const fashnKey = process.env.FASHN_API_KEY;
-  const provider = geminiKey ? 'gemini' : (fashnKey ? 'fashn' : null);
+  const provider = openRouterKey ? 'openrouter' : (geminiKey ? 'gemini' : (fashnKey ? 'fashn' : null));
   const q = req.query || {};
 
   if (req.method === 'GET' && q.provider) return send(res, 200, { provider });
-  if (!provider) return send(res, 503, { error: 'not_configured', message: 'Real try-on is not switched on yet: add GEMINI_API_KEY or FASHN_API_KEY in Vercel.' });
+  if (!provider) return send(res, 503, { error: 'not_configured', message: 'Real try-on is not switched on yet: add OPENROUTER_API_KEY (or GEMINI_API_KEY or FASHN_API_KEY) in Vercel, then redeploy.' });
   if (!sameSite(req)) return send(res, 403, { error: 'forbidden' });
 
   try {
     if (req.method === 'POST') {
       const body = readBody(req);
+      if (provider === 'openrouter') return await openRouterTryOn(openRouterKey, body, res);
       if (provider === 'gemini') return await geminiTryOn(geminiKey, body, res);
       return await fashnStart(fashnKey, body, res);
     }

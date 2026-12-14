@@ -186,12 +186,17 @@ function CategoryPicker({ value, onChange, onAddCategory, onDeleteCategory, onSe
         )}
       </div>
       {current && current.custom && onSetCategoryBase && (
-        <div style={{ marginTop:'10px', fontSize:'0.76rem', color:'var(--color-text-muted)', display:'flex', alignItems:'center', gap:'8px' }}>
-          Tried on as
-          <select value={current.base} onChange={e => onSetCategoryBase(current.value, e.target.value)}
-            style={{ padding:'4px 8px', borderRadius:'var(--radius-sm)', border:'1px solid var(--color-border)', fontSize:'0.76rem' }}>
-            {CATEGORIES.filter(c => !c.custom).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
+        <div style={{ marginTop:'10px', fontSize:'0.76rem', color:'var(--color-text-muted)' }}>
+          <div style={{ display:'flex', alignItems:'center', gap:'8px', flexWrap:'wrap' }}>
+            Where it goes on the body
+            <select value={current.base} onChange={e => onSetCategoryBase(current.value, e.target.value)}
+              style={{ padding:'4px 8px', borderRadius:'var(--radius-sm)', border:'1px solid var(--color-border)', fontSize:'0.76rem' }}>
+              {CATEGORIES.filter(c => !c.custom).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </div>
+          <div style={{ fontSize:'0.7rem', color:'var(--color-text-light)', marginTop:'4px' }}>
+            The try-on uses this to dress {current.label} in the right place. DRAPE picked {(CATEGORY_BY_VALUE[current.base] || {}).label || 'one'} from the name; change it only if it's wrong.
+          </div>
         </div>
       )}
     </div>

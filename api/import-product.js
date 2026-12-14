@@ -124,7 +124,7 @@ async function readHtml(target, country) {
     try {
       const res = await fetchWithTimeout(href, 'text/html,application/xhtml+xml', country, ua);
       lastStatus.push(res.status); // TEMP-DEBUG
-      if (!res.ok) continue;
+      if (!res.ok) { lastStatus.push(res.headers.get('server') + ' ' + res.url + ' ' + (await res.text()).slice(0, 300)); continue; } // TEMP-DEBUG
       const text = (await res.text()).slice(0, MAX_HTML_BYTES);
       if (!looksBlocked(text)) return text;
       fallback = fallback || text;

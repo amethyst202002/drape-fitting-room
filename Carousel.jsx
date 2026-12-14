@@ -180,7 +180,7 @@ function Carousel({ title, subtitle, items, wornIds, centerImage, primaryLabel, 
           {/* Mirror in the middle */}
           <div ref={modelRef} style={{ position:'absolute', left:'50%', top:'28px', width:'170px', height:'250px', marginLeft:'-85px', zIndex:50, borderRadius:'85px 85px 12px 12px', border:'3px solid var(--color-sage)', boxShadow:'0 0 50px rgba(226,196,143,0.22)', overflow:'hidden', background:'var(--color-mirror)', pointerEvents:'none' }}>
             {centerImage
-              ? <img src={centerImage} alt="" style={{ width:'100%', height:'100%', objectFit:'cover', objectPosition:'center top', display:'block' }} draggable="false" />
+              ? <img referrerPolicy="no-referrer" src={centerImage} alt="" style={{ width:'100%', height:'100%', objectFit:'cover', objectPosition:'center top', display:'block' }} draggable="false" />
               : <div style={{ height:'100%', display:'flex', alignItems:'center', justifyContent:'center', color:'#8C838B', fontSize:'0.75rem', padding:'16px', textAlign:'center' }}>Your photo shows here</div>}
           </div>
           <div ref={plinthRef} style={{ position:'absolute', left:'50%', top:'276px', width:'230px', height:'42px', marginLeft:'-115px', borderRadius:'50%', border:'1.5px solid var(--color-gold)', background:'radial-gradient(ellipse, rgba(226,196,143,0.18), transparent 70%)', opacity:0.35, zIndex:5, pointerEvents:'none', transition:'opacity 0.15s' }} />
@@ -192,7 +192,7 @@ function Carousel({ title, subtitle, items, wornIds, centerImage, primaryLabel, 
               <button key={item.id} data-idx={i} ref={el => { cardRefs.current[i] = el; }} onClick={() => onCardClick(item)}
                 aria-label={(on ? 'Take off ' : 'Try on ') + item.name}
                 style={{ position:'absolute', left:0, top:0, width:CARD_W + 'px', height:CARD_H + 'px', padding:0, borderRadius:'10px', overflow:'hidden', cursor:'pointer', background:'var(--color-surface)', border: on ? '2px solid var(--color-gold)' : '1px solid var(--color-border)', boxShadow: on ? '0 0 16px rgba(226,196,143,0.45)' : '0 6px 14px rgba(0,0,0,0.45)', willChange:'transform', transformOrigin:'50% 50%' }}>
-                <img src={item.imageUrl} alt="" draggable="false" loading="lazy" style={{ width:'100%', height:'100%', objectFit:'cover', display:'block', pointerEvents:'none' }} />
+                <img referrerPolicy="no-referrer" src={item.imageUrl} alt="" draggable="false" loading="lazy" style={{ width:'100%', height:'100%', objectFit:'cover', display:'block', pointerEvents:'none' }} />
                 {on && <span style={{ position:'absolute', top:'4px', right:'4px', width:'18px', height:'18px', borderRadius:'50%', background:'var(--color-gold)', color:'var(--color-on-accent)', fontSize:'0.65rem', fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center' }}>✓</span>}
               </button>
             );

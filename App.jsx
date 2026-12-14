@@ -5,6 +5,7 @@
 
 // Fitting-room styling toggles that suit each category
 function stylingTypeFor(category) {
+  category = baseCategory(category);
   if (category === 'outerwear') return 'openable';
   if (category === 'headwear') return 'hijab_style';
   return null;
@@ -21,6 +22,8 @@ function App() {
   const [stylingOptions, setStylingOptions] = useState({});
   const [toasts, setToasts]                = useState([]);
   const [pendingCollection, setPendingCollection] = useState(null);
+  // Your own categories (Jacket, Sweater...). The shared CATEGORIES list is updated to match.
+  const [customCategories, setCustomCategories] = useState(() => CATEGORIES.filter(c => c.custom).map(c => ({ value: c.value, label: c.label, base: c.base })));
 
   const showToast = useCallback((message) => {
     const id = Date.now() + Math.random();
@@ -52,6 +55,54 @@ function App() {
       return [...kept, item];
     });
   }, []);
+
+  // Remove a piece for good: from the rack or closet, and from the look if it's on
+  const handleDeleteItem = useCallback((id) => {
+    let removed = null;
+    setUniversalRack(prev => { removed = removed || prev.find(i => i.id === id); return prev.filter(i => i.id !== id); });
+    setVirtualCloset(prev => { removed = removed || prev.find(i => i.id === id); return prev.filter(i => i.id !== id); });
+    setActiveOutfit(prev => prev.filter(i => i.id !== id));
+    setStylingOptions(prev => { if (!prev[id]) return prev; const next = { ...prev }; delete next[id]; return next; });
+    showToast('Removed from your rack');
+  }, [showToast]);
+
+  // Move every piece in one category to another (used when a custom category is deleted)
+  const recategorize = (from, to) => {
+    const fix = (list) => list.map(i => i.category === from ? { ...i, category: to, styling_type: stylingTypeFor(to) } : i);
+    setUniversalRack(fix);
+    setVirtualCloset(fix);
+    setActiveOutfit(fix);
+  };
+
+  const handleAddCategory = useCallback((label) => {
+    const made = makeCustomCategory(label);
+    if (!made) return null;
+    if (CATEGORY_BY_VALUE[made.value]) return CATEGORY_BY_VALUE[made.value]; // already have it
+    const next = [...customCategories, made];
+    applyCustomCategories(next);
+    setCustomCategories(next);
+    showToast('New category: ' + made.label);
+    return CATEGORY_BY_VALUE[made.value];
+  }, [customCategories, showToast]);
+
+  const handleDeleteCategory = useCallback((value) => {
+    const cat = CATEGORY_BY_VALUE[value];
+    if (!cat || !cat.custom) return;
+    const next = customCategories.filter(c => c.value !== value);
+    applyCustomCategories(next);
+    setCustomCategories(next);
+    recategorize(value, cat.base);
+  }, [customCategories]);
+
+  const handleSetCategoryBase = useCallback((value, base) => {
+    const next = customCategories.map(c => c.value === value ? { ...c, base } : c);
+    applyCustomCategories(next);
+    setCustomCategories(next);
+    const fix = (list) => list.map(i => i.category === value ? { ...i, styling_type: stylingTypeFor(value) } : i);
+    setUniversalRack(fix);
+    setVirtualCloset(fix);
+    setActiveOutfit(fix);
+  }, [customCategories]);
 
   const handleSetOutfit = useCallback((items) => {
     setActiveOutfit((items || []).filter(Boolean));
@@ -103,7 +154,7 @@ function App() {
       category: 'top',
       styling_type: null,
       owned: false,
-      imageUrl: 'https://picsum.photos/seed/import' + Date.now() + '/400/500',
+      imageUrl: NO_PICTURE,
       sourceUrl: url,
     };
     setUniversalRack(prev => [newItem, ...prev]);
@@ -170,6 +221,10 @@ function App() {
           activeOutfit={activeOutfit}
           onAddItem={handleAddItem}
           onRemoveItem={handleRemoveItem}
+          onDeleteItem={handleDeleteItem}
+          onAddCategory={handleAddCategory}
+          onDeleteCategory={handleDeleteCategory}
+          onSetCategoryBase={handleSetCategoryBase}
           onImportUrl={handleImportUrl}
           onImportScreenshot={handleImportScreenshot}
           onUploadOwn={handleUploadOwn}
@@ -190,6 +245,7 @@ function App() {
           onUpdateStylingOption={handleUpdateStylingOption}
           onVisualize={handleVisualize}
           onRemoveItem={handleRemoveItem}
+          onDeleteItem={handleDeleteItem}
           onToggleWear={handleToggleWear}
           onSetOutfit={handleSetOutfit}
           initialCollection={pendingCollection}

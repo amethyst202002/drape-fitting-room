@@ -30,9 +30,10 @@ function tryOnPrompt(item, opts) {
   return '';
 }
 
-function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onToggleWear, onSetOutfit, onShopLook, onBack, onOpenStylist, initialCollection, onCollectionOpened }) {
+function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onDeleteItem, onToggleWear, onSetOutfit, onShopLook, onBack, onOpenStylist, initialCollection, onCollectionOpened }) {
   rack = rack || [];
   const [railFilter, setRailFilter]         = useState('all');
+  const [removeMode, setRemoveMode]         = useState(false);  // trash mode on the rail: tap a piece to remove it
   const [showcase, setShowcase]             = useState(null);   // carousel: { kind:'look'|'collection', title, subtitle, items, gen }
   const [isFlipped, setIsFlipped]           = useState(false);
   const [isLoading, setIsLoading]           = useState(false);
@@ -126,7 +127,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
           body: JSON.stringify({
             modelImage: current,
             isMannequin: !!modelConfig.isMannequin,
-            items: pieces.map(p => ({ imageUrl: p.imageUrl, name: p.name, category: p.category, prompt: tryOnPrompt(p, stylingOptions[p.id] || {}) })),
+            items: pieces.map(p => ({ imageUrl: p.imageUrl, name: p.name, category: baseCategory(p.category), prompt: tryOnPrompt(p, stylingOptions[p.id] || {}) })),
           }),
         });
         const d = await r.json().catch(() => ({}));
@@ -140,8 +141,8 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
       } else {
         // FASHN dresses one garment at a time, each result feeding the next.
         // Its clothing try-on covers tops, bottoms, layers and dresses, so shoes, bags, belts and jewellery are left out.
-        const garments = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(p.category) === -1);
-        const skipped = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(p.category) !== -1);
+        const garments = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(baseCategory(p.category)) === -1);
+        const skipped = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(baseCategory(p.category)) !== -1);
         if (garments.length === 0) {
           const err = new Error('FASHN only dresses clothes, so shoes, bags, belts and jewellery can\'t be shown on their own. Add a top or bottom, or switch to a Gemini key, which handles them.');
           throw err;
@@ -253,7 +254,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         <div style={{ position:'relative', padding:'16px 0 10px', background:'radial-gradient(ellipse at 50% 30%, rgba(226,196,143,0.10), transparent 65%)' }}>
           <div style={{ position:'relative', width:'236px', height:'330px', margin:'0 auto', borderRadius:'118px 118px 14px 14px', border:'3px solid var(--color-sage)', boxShadow:'0 0 60px rgba(226,196,143,0.22), inset 0 0 30px rgba(0,0,0,0.25)', overflow:'hidden', background:'var(--color-mirror)' }}>
             {mirrorImage
-              ? <img key={mirrorImage.slice(-40)} src={mirrorImage} alt={generatedImage ? 'Your try-on' : 'Model'} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit: (generatedImage || (modelConfig && modelConfig.isUserPhoto)) ? 'contain' : 'cover', objectPosition:'center top', animation:'fadeIn 0.6s ease' }} />
+              ? <img referrerPolicy="no-referrer" key={mirrorImage.slice(-40)} src={mirrorImage} alt={generatedImage ? 'Your try-on' : 'Model'} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit: (generatedImage || (modelConfig && modelConfig.isUserPhoto)) ? 'contain' : 'cover', objectPosition:'center top', animation:'fadeIn 0.6s ease' }} />
               : <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', color:'#8C838B', fontSize:'0.8rem' }}>Add your photo</div>}
 
             {generatedImage && (
@@ -298,16 +299,25 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         {/* The Rail */}
         <div style={{ padding:'6px 0 4px' }}>
           <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', padding:'0 16px 8px' }}>
-            <div style={sectionLabel}>Your rail · {rack.length}</div>
-            {activeOutfit.length > 0 && <button onClick={() => activeOutfit.forEach(i => onRemoveItem(i.id))} style={{ background:'none', border:'none', color:'var(--color-text-muted)', fontSize:'0.74rem', cursor:'pointer', textDecoration:'underline' }}>Take everything off</button>}
+            <div style={{ display:'flex', alignItems:'center', gap:'10px' }}>
+              <div style={sectionLabel}>Your rail · {rack.length}</div>
+              {rack.length > 0 && onDeleteItem && (
+                <button onClick={() => setRemoveMode(m => !m)} aria-pressed={removeMode} title={removeMode ? 'Done removing' : 'Remove pieces'}
+                  style={{ display:'flex', alignItems:'center', gap:'4px', padding:'3px 10px', borderRadius:'var(--radius-pill)', border:'1px solid ' + (removeMode ? 'var(--color-danger)' : 'var(--color-border)'), background: removeMode ? 'var(--color-danger)' : 'transparent', color: removeMode ? 'var(--color-on-accent)' : 'var(--color-text-muted)', fontSize:'0.72rem', cursor:'pointer' }}>
+                  🗑 {removeMode ? 'Done' : 'Remove'}
+                </button>
+              )}
+            </div>
+            {removeMode && <div style={{ fontSize:'0.72rem', color:'var(--color-danger)' }}>Tap a piece to remove it</div>}
+            {!removeMode && activeOutfit.length > 0 && <button onClick={() => activeOutfit.forEach(i => onRemoveItem(i.id))} style={{ background:'none', border:'none', color:'var(--color-text-muted)', fontSize:'0.74rem', cursor:'pointer', textDecoration:'underline' }}>Take everything off</button>}
           </div>
 
           {rack.length > 0 && railCats.length > 2 && (
-            <div style={{ display:'flex', gap:'8px', overflowX:'auto', padding:'0 16px 10px', scrollbarWidth:'none' }}>
+            <ScrollRow style={{ gap:'8px', padding:'0 16px 10px' }} arrowTop="calc(50% - 5px)">
               {railCats.map(c => (
                 <button key={c} onClick={() => setRailFilter(c)} style={chip(railFilter === c)}>{c === 'all' ? 'All' : RAIL_LABELS[c]}</button>
               ))}
-            </div>
+            </ScrollRow>
           )}
 
           {rack.length === 0 ? (
@@ -322,35 +332,40 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
               <svg viewBox="0 0 400 24" preserveAspectRatio="none" style={{ position:'absolute', left:0, right:0, top:'2px', width:'100%', height:'16px', pointerEvents:'none' }} aria-hidden="true">
                 <path d="M-10 4 Q200 22 410 4" fill="none" stroke="#C9A46A" strokeWidth="3" strokeLinecap="round" />
               </svg>
-              <div style={{ display:'flex', gap:'12px', overflowX:'auto', padding:'0 16px 8px', scrollbarWidth:'none', WebkitOverflowScrolling:'touch', scrollSnapType:'x proximity' }}>
+              <ScrollRow style={{ gap:'12px', padding:'0 16px 8px', scrollSnapType:'x proximity' }} arrowTop="62px">
                 {railItems.map(item => {
                   const on = isWorn(item.id);
+                  const tap = () => {
+                    if (!removeMode) return onToggleWear(item);
+                    if (window.confirm('Remove "' + item.name + '" from your rack?')) onDeleteItem(item.id);
+                  };
                   return (
-                    <button key={item.id} onClick={() => onToggleWear(item)} aria-pressed={on} aria-label={(on ? 'Take off ' : 'Put on ') + item.name}
+                    <button key={item.id} onClick={tap} aria-pressed={removeMode ? undefined : on} aria-label={(removeMode ? 'Remove ' : on ? 'Take off ' : 'Put on ') + item.name}
                       style={{ flexShrink:0, width:'90px', padding:0, background:'none', border:'none', cursor:'pointer', color:'var(--color-text)', scrollSnapAlign:'start', transform: on ? 'translateY(-4px)' : 'none', transition:'transform 0.2s ease' }}>
                       <HangerHook color={on ? '#E2C48F' : '#C9A46A'} />
                       <div style={{ position:'relative', width:'90px', height:'112px', borderRadius:'10px', overflow:'hidden', background:'var(--color-surface)', border: on ? '2px solid var(--color-gold)' : '1px solid var(--color-border)', boxShadow: on ? '0 0 14px rgba(226,196,143,0.35)' : 'var(--shadow-sm)' }}>
-                        <img src={item.imageUrl} alt="" loading="lazy" style={{ width:'100%', height:'100%', objectFit:'cover', display:'block' }} />
-                        {on && <span style={{ position:'absolute', top:'5px', right:'5px', background:'var(--color-gold)', color:'var(--color-on-accent)', fontSize:'0.56rem', fontWeight:700, padding:'2px 6px', borderRadius:'var(--radius-pill)', letterSpacing:'0.06em' }}>ON</span>}
+                        <img src={item.imageUrl} alt="" loading="lazy" draggable="false" referrerPolicy="no-referrer" style={{ width:'100%', height:'100%', objectFit:'cover', display:'block' }} />
+                        {removeMode && <span style={{ position:'absolute', inset:0, background:'rgba(30,27,34,0.45)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'1.5rem' }}>🗑</span>}
+                        {on && !removeMode && <span style={{ position:'absolute', top:'5px', right:'5px', background:'var(--color-gold)', color:'var(--color-on-accent)', fontSize:'0.56rem', fontWeight:700, padding:'2px 6px', borderRadius:'var(--radius-pill)', letterSpacing:'0.06em' }}>ON</span>}
                       </div>
                       <div style={{ fontSize:'0.68rem', marginTop:'5px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', color: on ? 'var(--color-gold)' : 'var(--color-text-muted)' }}>{item.name}</div>
                     </button>
                   );
                 })}
                 {railItems.length === 0 && <div style={{ fontSize:'0.8rem', color:'var(--color-text-muted)', padding:'26px 0' }}>Nothing in this category yet.</div>}
-              </div>
+              </ScrollRow>
             </div>
           )}
 
           {/* Showcase: shop collections and a spin of the whole rail */}
           {rack.length > 0 && (
-            <div style={{ display:'flex', gap:'8px', overflowX:'auto', padding:'6px 16px 4px', scrollbarWidth:'none', alignItems:'center' }}>
+            <ScrollRow style={{ gap:'8px', padding:'6px 16px 4px', alignItems:'center' }}>
               <span style={{ ...sectionLabel, flexShrink:0, marginRight:'2px' }}>Showcase</span>
               <button onClick={() => openCollection(null)} style={chip(false)}>✦ Spin my rail</button>
               {collections.map(c => (
                 <button key={c.brand} onClick={() => openCollection(c.brand)} style={chip(false)}>{c.brand} · {c.items.length}</button>
               ))}
-            </div>
+            </ScrollRow>
           )}
         </div>
 
@@ -366,7 +381,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
           return (
             <div key={item.id}>
               <div style={{ display:'flex', alignItems:'center', gap:'10px', padding:'10px 0', borderBottom:'1px solid var(--color-border)' }}>
-                <img src={item.imageUrl} alt={item.name} style={{ width:'44px', height:'55px', objectFit:'cover', borderRadius:'var(--radius-sm)', flexShrink:0 }} />
+                <img referrerPolicy="no-referrer" src={item.imageUrl} alt={item.name} style={{ width:'44px', height:'55px', objectFit:'cover', borderRadius:'var(--radius-sm)', flexShrink:0 }} />
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontWeight:600, fontSize:'0.84rem', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{item.name}</div>
                   <div style={{ fontSize:'0.7rem', color:'var(--color-text-muted)', marginTop:'2px' }}>{item.brand}{item.price ? ' · ' + item.price : ''}</div>
@@ -421,11 +436,12 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         </div>
 
         {/* Session Filmstrip: tap a saved look to open it in the showcase */}
-        <div style={{ display:'flex', alignItems:'center', overflowX:'auto', padding:'12px 16px 16px', gap:'10px', borderTop:'1px solid var(--color-border)', marginTop:'6px', scrollbarWidth:'none' }}>
+        <div style={{ borderTop:'1px solid var(--color-border)', marginTop:'6px' }}>
+        <ScrollRow style={{ alignItems:'center', padding:'12px 16px 16px', gap:'10px' }}>
           <div style={{ ...sectionLabel, flexShrink:0, marginRight:'2px' }}>Saved looks</div>
           {generations.map(gen => (
             <button key={gen.id} onClick={() => openLook(gen)} aria-label={'Open ' + (gen.label || 'saved look')} style={{ flexShrink:0, textAlign:'center', background:'none', border:'none', padding:0, cursor:'pointer', color:'var(--color-text-muted)' }}>
-              <img src={gen.imageUrl} alt="" style={{ width:'54px', height:'68px', objectFit:'cover', borderRadius:'27px 27px 6px 6px', border:'1.5px solid var(--color-sage)', display:'block' }} />
+              <img referrerPolicy="no-referrer" src={gen.imageUrl} alt="" style={{ width:'54px', height:'68px', objectFit:'cover', borderRadius:'27px 27px 6px 6px', border:'1.5px solid var(--color-sage)', display:'block' }} />
               <div style={{ fontSize:'0.58rem', marginTop:'3px' }}>{formatRelTime(gen.timestamp)}</div>
             </button>
           ))}
@@ -436,6 +452,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
             style={{ marginLeft:'auto', flexShrink:0, padding:'6px 14px', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', background:'transparent', color:'var(--color-gold)', fontSize:'0.76rem', cursor:'pointer', whiteSpace:'nowrap' }}>
             ⊞ Compare
           </button>
+        </ScrollRow>
         </div>
       </div>
 
@@ -510,7 +527,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
               {MOCK_MANNEQUINS.map(man => (
                 <div key={man.id} onClick={() => { onChangeModel(man); setGeneratedImage(null); setIsFlipped(false); setNotice(null); setShowModelModal(false); }}
                   style={{ cursor:'pointer', borderRadius:'var(--radius-md)', overflow:'hidden', border: modelConfig && modelConfig.id===man.id ? '2px solid var(--color-sage)' : '2px solid transparent', position:'relative', boxShadow:'var(--shadow-sm)' }}>
-                  <img src={man.imageUrl} alt={man.label} style={{ width:'100%', aspectRatio:'2/3', objectFit:'cover', display:'block' }} />
+                  <img referrerPolicy="no-referrer" src={man.imageUrl} alt={man.label} style={{ width:'100%', aspectRatio:'2/3', objectFit:'cover', display:'block' }} />
 
                   <div style={{ padding:'6px 8px', background:'var(--color-surface)' }}>
                     <div style={{ fontSize:'0.75rem', fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{man.label}</div>
@@ -536,7 +553,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
               const gen = generations[idx] || generations[0];
               return (
                 <div key={i} style={{ flex:1, position:'relative' }}>
-                  <img src={gen.imageUrl} alt={gen.label} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+                  <img referrerPolicy="no-referrer" src={gen.imageUrl} alt={gen.label} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
                   <div style={{ position:'absolute', bottom:0, left:0, right:0, background:'rgba(0,0,0,0.6)', color:'white', padding:'10px 12px' }}>
                     <div style={{ fontSize:'0.8rem', fontWeight:600 }}>{gen.label}</div>
                     <div style={{ fontSize:'0.65rem', opacity:0.7, marginTop:'2px' }}>{formatRelTime(gen.timestamp)}</div>

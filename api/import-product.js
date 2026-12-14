@@ -190,11 +190,28 @@ function imageCandidates(html, target) {
 
 // Price written in the JSON a JavaScript shop builds its page from (e.g. "price":29435 with "currency":"EGP")
 function embeddedPrice(html) {
-  const cur = html.match(/"(?:priceCurrency|currency_code|currencyCode|currency)"\s*:\s*"([A-Z]{3})"/);
-  if (!cur) return null;
-  const near = html.slice(Math.max(0, cur.index - 1500), cur.index + 1500);
-  const p = near.match(/"(?:price|sale_price|salePrice|calculated_price|calculatedPrice|finalPrice|final_price|amount|value)"\s*:\s*"?(\d[\d,]*(?:\.\d+)?)"?/);
-  return p ? { amount: p[1].replace(/,/g, ''), currency: cur[1] } : null;
+  // Quotes may be escaped (\"price\") when the data sits inside a script string
+  const q = '\\\\?"';
+  const curRe = new RegExp(q + '(?:priceCurrency|currency_code|currencyCode|currency)' + q + '\\s*:\\s*' + q + '([A-Z]{3})' + q, 'g');
+  const priceRe = new RegExp(q + '(price|sale_price|salePrice|calculated_price|calculatedPrice|finalPrice|final_price|amount)' + q + '\\s*:\\s*' + q + '?(\\d[\\d,]*(?:\\.\\d+)?)', 'g');
+  let best = null;
+  let cur;
+  while ((cur = curRe.exec(html))) {
+    const from = Math.max(0, cur.index - 1500);
+    const near = html.slice(from, cur.index + 1500);
+    let m;
+    priceRe.lastIndex = 0;
+    while ((m = priceRe.exec(near))) {
+      const dist = Math.abs(from + m.index - cur.index);
+      // "amount" is too vague unless it sits right next to the currency
+      if (m[1] === 'amount' && dist > 300) continue;
+      const amount = m[2].replace(/,/g, '');
+      if (!(parseFloat(amount) > 0)) continue;
+      const rank = (m[1] === 'amount' ? 1000 : 0) + dist;
+      if (!best || rank < best.rank) best = { amount, currency: cur[1], rank };
+    }
+  }
+  return best ? { amount: best.amount, currency: best.currency } : null;
 }
 
 function fromHtml(html, target) {

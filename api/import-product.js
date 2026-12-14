@@ -10,7 +10,11 @@
 
 const TIMEOUT_MS = 7000;
 const MAX_HTML_BYTES = 3_000_000;
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// Some shops only answer an honest bot name, others only a browser name, so the page is tried with both
+const BOT_UA = 'Mozilla/5.0 (compatible; DrapeImporter/1.0; +https://virtual-fitting-room-topaz.vercel.app)';
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const UA = BOT_UA;
+const lastStatus = []; // TEMP-DEBUG
 
 function isPrivateHost(host) {
   const h = host.toLowerCase();
@@ -23,10 +27,10 @@ function isPrivateHost(host) {
     (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 
-async function fetchWithTimeout(url, accept, country) {
+async function fetchWithTimeout(url, accept, country, ua) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  const headers = { 'User-Agent': UA, Accept: accept, 'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8' };
+  const headers = { 'User-Agent': ua || UA, Accept: accept, 'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8' };
   // Shopify Markets reads this cookie to show the shop in the shopper's country and currency
   if (country) headers.Cookie = 'localization=' + country;
   try {
@@ -115,10 +119,18 @@ async function readHtml(target, country) {
     u.searchParams.set('country', country);
     href = u.href;
   }
-  const res = await fetchWithTimeout(href, 'text/html,application/xhtml+xml', country);
-  if (!res.ok) return '';
-  const text = await res.text();
-  return text.slice(0, MAX_HTML_BYTES);
+  let fallback = '';
+  for (const ua of [BOT_UA, BROWSER_UA]) {
+    try {
+      const res = await fetchWithTimeout(href, 'text/html,application/xhtml+xml', country, ua);
+      lastStatus.push(res.status); // TEMP-DEBUG
+      if (!res.ok) continue;
+      const text = (await res.text()).slice(0, MAX_HTML_BYTES);
+      if (!looksBlocked(text)) return text;
+      fallback = fallback || text;
+    } catch (e) { lastStatus.push(String(e && e.name)); /* TEMP-DEBUG */ }
+  }
+  return fallback;
 }
 
 // A JSON-LD image can be a string, a list, or an ImageObject
@@ -255,7 +267,7 @@ module.exports = async (req, res) => {
     const blocked = html && looksBlocked(html) && !findJsonLdProduct(html);
     if (req.query && req.query.debug === '1') { // TEMP-DEBUG
       const pi = []; const re = /price/gi; let mm; while ((mm = re.exec(html)) && pi.length < 12) pi.push(html.slice(Math.max(0, mm.index - 80), mm.index + 120));
-      return res.end(JSON.stringify({ country, len: html.length, blocked, head: html.slice(0, 600), shop, page: html ? fromHtml(html, target) : null, cands: html ? imageCandidates(html, target).slice(0, 8) : [], prices: pi }));
+      return res.end(JSON.stringify({ st: lastStatus.splice(0), country, len: html.length, blocked, head: html.slice(0, 600), shop, page: html ? fromHtml(html, target) : null, cands: html ? imageCandidates(html, target).slice(0, 8) : [], prices: pi }));
     }
     const page = html && !blocked ? fromHtml(html, target) : {};
     const name = (shop && shop.name) || page.name;

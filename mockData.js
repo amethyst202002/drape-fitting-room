@@ -31,10 +31,67 @@ const CATEGORIES = [
 const CATEGORY_BY_VALUE = CATEGORIES.reduce((m, c) => { m[c.value] = c; return m; }, {});
 // Clothes go on the body; shoes, bags, belts and jewellery are add-ons
 const ADD_ON_CATEGORIES = ['belt', 'shoes', 'bag', 'accessory'];
+const BUILT_IN_CATEGORY_COUNT = CATEGORIES.length;
+
+// ---- Your own categories (e.g. Jacket, Sweater, Earrings) ----
+// Each one is worn like a built-in kind (its "base"), guessed from its name, so layering and try-on still work.
+// They're kept in this browser so they're still there next time.
+const CUSTOM_CATEGORY_KEY = 'drape.customCategories';
+
+function loadCustomCategories() {
+  try {
+    const list = JSON.parse(localStorage.getItem(CUSTOM_CATEGORY_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(c => c && c.value && c.label && CATEGORY_BY_VALUE[c.base]) : [];
+  } catch (e) { return []; }
+}
+
+// Puts the custom categories into the shared CATEGORIES list (after the built-in ones)
+function applyCustomCategories(list) {
+  CATEGORIES.slice(BUILT_IN_CATEGORY_COUNT).forEach(c => { delete CATEGORY_BY_VALUE[c.value]; });
+  CATEGORIES.length = BUILT_IN_CATEGORY_COUNT;
+  (list || []).forEach(c => {
+    const base = CATEGORY_BY_VALUE[c.base] || CATEGORY_BY_VALUE.top;
+    const full = { value: c.value, label: c.label, plural: c.label, base: base.value, layer: base.layer, custom: true };
+    CATEGORIES.push(full);
+    CATEGORY_BY_VALUE[full.value] = full;
+  });
+  try { localStorage.setItem(CUSTOM_CATEGORY_KEY, JSON.stringify((list || []).map(c => ({ value: c.value, label: c.label, base: c.base })))); } catch (e) { /* private mode */ }
+}
+
+function makeCustomCategory(label) {
+  const clean = String(label || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  if (!clean) return null;
+  const pretty = clean.charAt(0).toUpperCase() + clean.slice(1);
+  const existing = CATEGORIES.find(c => c.label.toLowerCase() === pretty.toLowerCase() || c.plural.toLowerCase() === pretty.toLowerCase());
+  if (existing) return existing;
+  return { value: 'custom-' + Date.now().toString(36), label: pretty, base: guessCategory(pretty, 'top', true) };
+}
+
+// The built-in kind a category is worn as (a custom "Jacket" is outerwear)
+function baseCategory(value) {
+  const c = CATEGORY_BY_VALUE[value];
+  return c && c.base ? c.base : (c ? value : 'top');
+}
+
+// Shown when a shop doesn't give a picture, instead of a random photo
+const NO_PICTURE = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 375"><rect width="300" height="375" fill="#3A3341"/>' +
+  '<path d="M150 120a18 18 0 1 1 18-18" fill="none" stroke="#C9A46A" stroke-width="6" stroke-linecap="round"/>' +
+  '<path d="M150 120 L70 175 H230 Z" fill="none" stroke="#C9A46A" stroke-width="6" stroke-linejoin="round"/>' +
+  '<text x="150" y="240" fill="#A79DA6" font-family="sans-serif" font-size="22" text-anchor="middle">No picture yet</text>' +
+  '<text x="150" y="272" fill="#8C838B" font-family="sans-serif" font-size="16" text-anchor="middle">paste or upload one</text></svg>'
+);
 
 // Best guess at a category from a product's title/type/tags or a file name (English + Arabic). The user can change it.
-function guessCategory(text, fallback) {
+function guessCategory(text, fallback, builtInOnly) {
   const t = String(text || '').toLowerCase();
+  // Your own categories win when their name is in the title ("Jacket" catches "Denim Jacket")
+  if (!builtInOnly) {
+    for (const c of CATEGORIES.slice(BUILT_IN_CATEGORY_COUNT)) {
+      const word = c.label.toLowerCase().replace(/(es|s)$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (word.length >= 3 && new RegExp('(^|[^a-z\u0600-\u06ff])' + word, 'i').test(t)) return c.value;
+    }
+  }
   const rules = [
     ['headwear',  /hijab|scarf|shawl|turban|khimar|niqab|bonnet|underscarf|\bhats?\b|\bcaps?\b|beanie|حجاب|طرح|شال|خمار|اسدال|بندانة|كاب|قبعة/],
     ['shoes',     /\bshoes?\b|sneakers?|\bheels?\b|\bboots?\b|booties|sandals?|loafers?|\bflats\b|\bpumps?\b|\bmules?\b|slippers?|trainers|espadrilles?|oxfords|stilettos?|slingbacks?|حذاء|احذية|أحذية|جزمة|جزم|كوتشي|كوتشى|صندل|شبشب|سليبر|هاف بوت|بوت\b/],
@@ -49,6 +106,8 @@ function guessCategory(text, fallback) {
   for (const [cat, re] of rules) if (re.test(t)) return cat;
   return fallback || 'top';
 }
+
+applyCustomCategories(loadCustomCategories());
 
 const INITIAL_STATE = {
   universalRack: MOCK_RACK,

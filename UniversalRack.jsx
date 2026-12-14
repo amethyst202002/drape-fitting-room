@@ -214,7 +214,6 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
   const [importError, setImportError] = useState('');
   const [pasteHint, setPasteHint] = useState('');
   const fileInputRef = useRef(null);
-  const screenshotInputRef = useRef(null);
   const importPicRef = useRef(null);
   const pasteRef = useRef(null);
 
@@ -390,17 +389,10 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     // Read the photo so the closet card shows the real picture
-    shrinkImage(file).then(dataUrl => { if (dataUrl) setPendingPhoto({ kind:'own', file, dataUrl, category: guessCategory(file.name) }); });
+    shrinkImage(file).then(dataUrl => { if (dataUrl) usePasted({ dataUrl, name: file.name }); });
     e.target.value = '';
   };
 
-  const handleScreenshotChange = (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    shrinkImage(file).then(dataUrl => { if (dataUrl) setPendingPhoto({ kind:'screenshot', file, dataUrl, category: guessCategory(file.name) }); });
-    // reset input so same file can be re-selected
-    e.target.value = '';
-  };
 
   const s = {
     wrapper: { minHeight:'100vh', background:'var(--color-bg)', paddingBottom:'140px', fontFamily:'var(--font-body)' },
@@ -442,7 +434,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
   };
 
   return (
-    <div style={s.wrapper}>
+    <div style={s.wrapper}
+      onDragOver={e => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') !== -1) e.preventDefault(); }}
+      onDrop={e => {
+        const f = e.dataTransfer && Array.from(e.dataTransfer.files || []).find(x => x.type.indexOf('image/') === 0);
+        if (!f) return;
+        e.preventDefault();
+        shrinkImage(f).then(dataUrl => { if (dataUrl) usePasted({ dataUrl, name: f.name }); });
+      }}>
       {/* Header */}
       <div style={s.header}>
         <div style={s.headerRow}>
@@ -465,21 +464,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
         <button style={s.sageBtnFull} onClick={() => { setShowImportModal(true); setImportStep(0); }}>
           <span>⬆</span> Import from any store
         </button>
+        {/* One way to add a picture: a photo of something you own or a screenshot of something you want.
+            The next step asks which, so it lands on the rack or in My Closet. */}
         <input type="file" ref={fileInputRef} style={{ display:'none' }} accept="image/*" onChange={handleFileChange} />
-        <button style={s.outlineBtn} onClick={() => fileInputRef.current && fileInputRef.current.click()}>
-          + Upload My Own
-        </button>
-
-        {/* Screenshot import — camera icon, prominent */}
-        <input type="file" ref={screenshotInputRef} style={{ display:'none' }} accept="image/*" capture="environment" onChange={handleScreenshotChange} />
-        <button
-          style={{ ...s.outlineBtn, marginTop:'8px', display:'flex', alignItems:'center', justifyContent:'center', gap:'8px', borderColor:'var(--color-beige-dark)', color:'var(--color-beige-dark)', fontWeight:600 }}
-          onClick={() => screenshotInputRef.current && screenshotInputRef.current.click()}
-        >
-          📸 Add Screenshot from Any Site
+        <button style={{ ...s.outlineBtn, display:'flex', alignItems:'center', justifyContent:'center', gap:'8px', fontWeight:600 }} onClick={() => fileInputRef.current && fileInputRef.current.click()}>
+          📷 Add a picture
         </button>
         <div style={{ fontSize:'0.7rem', color:'var(--color-text-light)', textAlign:'center', marginTop:'6px' }}>
-          Screenshot a product anywhere → upload here ✦ no sharing required
+          A screenshot of something you like, or a photo of something you own. You can also drag a picture onto this page.
         </div>
         <button style={{ ...s.outlineBtn, marginTop:'8px', borderStyle:'dashed' }} onClick={handlePasteButton}>
           📋 Paste a picture or link
@@ -543,7 +535,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
             + Import from URL
           </button>
           <button style={s.outlineBtn} onClick={() => fileInputRef.current && fileInputRef.current.click()}>
-            + Upload My Own
+            📷 Add a picture
           </button>
         </div>
       )}
@@ -674,8 +666,20 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
             <div style={s.parsedCard}>
               <img src={pendingPhoto.dataUrl} alt="Your photo" style={s.parsedImg} referrerPolicy="no-referrer" />
               <div style={{ color:'var(--color-text-muted)', fontSize:'0.85rem' }}>
-                {pendingPhoto.kind === 'own' ? 'Going into My Closet.' : 'Going onto your rack.'} Pick what it is so it hangs in the right spot.
+                Pick what it is so it hangs in the right spot.
               </div>
+            </div>
+            <div style={{ display:'flex', gap:'6px', margin:'4px 0 12px' }} role="radiogroup" aria-label="Is it yours?">
+              {[['screenshot', '🛍 I want it', 'Goes on your rack'], ['own', '👗 I own it', 'Goes in My Closet']].map(([kind, label, sub]) => {
+                const on = pendingPhoto.kind === kind;
+                return (
+                  <button key={kind} role="radio" aria-checked={on} onClick={() => setPendingPhoto(prev => ({ ...prev, kind }))}
+                    style={{ flex:1, padding:'8px 10px', borderRadius:'var(--radius-md)', border: on ? '2px solid var(--color-gold)' : '1px solid var(--color-border)', background: on ? 'var(--color-surface-2)' : 'transparent', color:'var(--color-text)', cursor:'pointer', textAlign:'left' }}>
+                    <div style={{ fontSize:'0.84rem', fontWeight:600 }}>{label}</div>
+                    <div style={{ fontSize:'0.68rem', color:'var(--color-text-muted)', marginTop:'2px' }}>{sub}</div>
+                  </button>
+                );
+              })}
             </div>
             <CategoryPicker value={pendingPhoto.category} onChange={(v) => setPendingPhoto(prev => ({ ...prev, category: v }))}
               onAddCategory={onAddCategory} onDeleteCategory={onDeleteCategory} onSetCategoryBase={onSetCategoryBase} />

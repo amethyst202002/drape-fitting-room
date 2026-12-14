@@ -31,7 +31,13 @@ const MAX_PROMPT = 300;
 const MAX_ITEMS = 10;
 const MAX_IMAGE_BYTES = 7 * 1024 * 1024;
 
+// Shoppers never see which AI service makes the pictures: messages stay neutral,
+// and the real reason goes to the Vercel runtime log (as "detail") for the owner.
 function send(res, status, body) {
+  if (body && (body.error || body.status === 'completed')) {
+    console.log(JSON.stringify({ tryOn: body.error || 'ok', status, detail: body.detail || undefined }));
+  }
+  if (body && body.detail) { body = Object.assign({}, body); delete body.detail; }
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -174,18 +180,18 @@ async function geminiTryOn(key, body, res) {
 
   if (!r.ok) {
     const msg = String((data && data.error && data.error.message) || ('Gemini error ' + r.status));
-    let friendly = 'The Gemini try-on did not work: ' + msg.slice(0, 200);
-    if (/api key/i.test(msg)) friendly = 'The Gemini key in Vercel was not accepted. Please check it.';
-    else if (r.status === 403 || r.status === 429 || /billing|quota|free tier/i.test(msg)) friendly = 'Gemini refused the request. Image try-on needs billing turned on for the key in Google AI Studio.';
-    return send(res, r.status === 401 || r.status === 403 ? r.status : 502, { error: 'start_failed', message: friendly });
+    let friendly = 'Try-on didn\'t work this time. Please try again.';
+    if (/api key/i.test(msg)) friendly = 'Try-on is switched off right now (its service key was not accepted).';
+    else if (r.status === 403 || r.status === 429 || /billing|quota|free tier/i.test(msg)) friendly = 'Try-on is paused right now. Please try again later.';
+    return send(res, r.status === 401 || r.status === 403 ? r.status : 502, { error: 'start_failed', message: friendly, detail: 'gemini ' + r.status + ': ' + msg.slice(0, 300) });
   }
   const cand = (data.candidates || [])[0] || {};
   const out = ((cand.content && cand.content.parts) || []).find(p => p.inlineData || p.inline_data);
   if (!out) {
     const blocked = /SAFETY|PROHIBITED|BLOCK/i.test(String(cand.finishReason || '') + String((data.promptFeedback || {}).blockReason || ''));
     return send(res, 502, { error: 'no_image', message: blocked
-      ? 'Gemini declined to make this picture. Try a different photo or garment.'
-      : 'Gemini did not return a picture this time. Please try again.' });
+      ? 'The try-on couldn\'t make this picture. Try a different photo or piece.'
+      : 'No picture came back this time. Please try again.' });
   }
   const img = out.inlineData || out.inline_data;
   return send(res, 200, { status: 'completed', imageUrl: 'data:' + (img.mimeType || img.mime_type || 'image/png') + ';base64,' + img.data });
@@ -219,8 +225,8 @@ async function openRouterTryOn(key, body, res) {
   } catch (e) {
     const timedOut = e && e.name === 'AbortError';
     return send(res, 504, { error: 'start_failed', message: timedOut
-      ? 'OpenRouter took too long to make the picture. Please try again.'
-      : 'Could not reach OpenRouter. Please try again in a moment.' });
+      ? 'The picture took too long. Please try again.'
+      : 'Could not reach the try-on service. Please try again in a moment.', detail: 'openrouter ' + (timedOut ? 'timeout' : 'network') });
   } finally {
     clearTimeout(timer);
   }
@@ -228,18 +234,25 @@ async function openRouterTryOn(key, body, res) {
   if (!r.ok) {
     const err = (data && data.error) || {};
     const msg = String(err.message || data.message || ('OpenRouter error ' + r.status));
-    let friendly = 'The OpenRouter try-on did not work: ' + msg.slice(0, 200);
-    if (r.status === 401) friendly = 'The OpenRouter key in Vercel was not accepted. Please check OPENROUTER_API_KEY.';
-    else if (r.status === 402 || /credit|insufficient|balance/i.test(msg)) friendly = 'Your OpenRouter account is out of credit. Add credit at openrouter.ai, then try again.';
-    else if (r.status === 404 || (r.status === 400 && /model/i.test(msg))) friendly = 'OpenRouter does not know the model "' + model + '". Check OPENROUTER_MODEL in Vercel.';
-    else if (r.status === 403 || /moderat|safety|flagged/i.test(msg)) friendly = 'OpenRouter declined to make this picture. Try a different photo or garment.';
-    else if (r.status === 429) friendly = 'OpenRouter is busy right now. Please wait a moment and try again.';
-    return send(res, r.status === 401 ? 401 : 502, { error: r.status === 402 ? 'no_credit' : 'start_failed', message: friendly });
+    let friendly = 'Try-on didn\'t work this time. Please try again.';
+    if (r.status === 401) friendly = 'Try-on is switched off right now (its service key was not accepted).';
+    else if (r.status === 402 || /credit|insufficient|balance/i.test(msg)) friendly = 'Try-on is paused: the try-on account is out of credit.';
+    else if (r.status === 404 || (r.status === 400 && /model/i.test(msg))) friendly = 'Try-on isn\'t set up correctly right now. Please try again later.';
+    else if (r.status === 403 || /moderat|safety|flagged/i.test(msg)) friendly = 'The try-on couldn\'t make this picture. Try a different photo or piece.';
+    else if (r.status === 429) friendly = 'Try-on is busy right now. Please wait a moment and try again.';
+    return send(res, r.status === 401 ? 401 : 502, { error: r.status === 402 ? 'no_credit' : 'start_failed', message: friendly, detail: 'openrouter ' + r.status + ' ' + model + ': ' + msg.slice(0, 300) });
   }
 
   const out = Array.isArray(data.data) ? data.data.find(d => d && (d.b64_json || d.url)) : null;
-  if (!out) return send(res, 502, { error: 'no_image', message: 'OpenRouter did not return a picture this time. Please try again.' });
-  const imageUrl = out.b64_json ? 'data:' + (out.media_type || 'image/png') + ';base64,' + out.b64_json : out.url;
+  if (!out) return send(res, 502, { error: 'no_image', message: 'No picture came back this time. Please try again.', detail: 'openrouter empty' });
+  let imageUrl = out.b64_json ? 'data:' + (out.media_type || 'image/png') + ';base64,' + out.b64_json : out.url;
+  // A link to the picture can expire, so keep the picture itself (Saved looks must still work next week)
+  if (!out.b64_json && /^https:/.test(imageUrl)) {
+    try {
+      const pic = await fetch(imageUrl);
+      if (pic.ok) imageUrl = 'data:' + (pic.headers.get('content-type') || 'image/png') + ';base64,' + Buffer.from(await pic.arrayBuffer()).toString('base64');
+    } catch (e) { /* keep the link */ }
+  }
   return send(res, 200, { status: 'completed', imageUrl });
 }
 
@@ -260,7 +273,7 @@ async function fashnStart(key, body, res) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok || !data.id) {
     const msg = (data && (data.message || data.error)) || ('FASHN error ' + r.status);
-    return send(res, r.status === 401 ? 401 : 502, { error: 'start_failed', message: String(msg) });
+    return send(res, r.status === 401 ? 401 : 502, { error: 'start_failed', message: 'Try-on didn\'t work this time. Please try again.', detail: 'fashn ' + r.status + ': ' + String(msg).slice(0, 300) });
   }
   return send(res, 200, { id: data.id });
 }
@@ -286,8 +299,9 @@ module.exports = async (req, res) => {
   const provider = openRouterKey ? 'openrouter' : (geminiKey ? 'gemini' : (fashnKey ? 'fashn' : null));
   const q = req.query || {};
 
-  if (req.method === 'GET' && q.provider) return send(res, 200, { provider });
-  if (!provider) return send(res, 503, { error: 'not_configured', message: 'Real try-on is not switched on yet: add OPENROUTER_API_KEY (or GEMINI_API_KEY or FASHN_API_KEY) in Vercel, then redeploy.' });
+  // The page only needs to know whether a whole outfit goes in one picture or one piece at a time
+  if (req.method === 'GET' && q.provider) return send(res, 200, { provider: provider ? (provider === 'fashn' ? 'piece' : 'outfit') : null });
+  if (!provider) return send(res, 503, { error: 'not_configured', message: 'Try-on isn\'t switched on yet.', detail: 'no OPENROUTER_API_KEY, GEMINI_API_KEY or FASHN_API_KEY in Vercel' });
   if (!sameSite(req)) return send(res, 403, { error: 'forbidden' });
 
   try {

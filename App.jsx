@@ -150,7 +150,7 @@ function App() {
     const newItem = {
       id: 'screenshot-' + Date.now(),
       name: name.charAt(0).toUpperCase() + name.slice(1),
-      brand: 'From Screenshot',
+      brand: 'Added picture',
       price: 'See original',
       category: category || 'top',
       styling_type: stylingTypeFor(category),
@@ -160,7 +160,7 @@ function App() {
       isScreenshot: true,
     };
     setUniversalRack(prev => [newItem, ...prev]);
-    showToast('Screenshot added to your rack! 📸');
+    showToast('Added to your rack! 📸');
   }, [showToast]);
 
   const handleImportUrl = useCallback((url, fetchedItem) => {

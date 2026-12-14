@@ -53,6 +53,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
   const [loadingStep, setLoadingStep]       = useState(0);
   const [generatedImage, setGeneratedImage] = useState(null);
   const [zoomImage, setZoomImage]           = useState(null);   // picture open full size
+  const [viewLook, setViewLook]             = useState(null);   // saved look open full size
   const savedLooksRef                       = useRef(null);
   const [showModelModal, setShowModelModal] = useState(false);
   const [showCompare, setShowCompare]       = useState(false);
@@ -133,9 +134,9 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
       let current = modelConfig.imageUrl;
       // Mannequin pictures live on this site: send them as image data so the try-on service gets the picture itself
       if (current.charAt(0) === '/') current = await toDataUrl(current);
-      if (info.provider === 'gemini' || info.provider === 'openrouter') {
-        // Gemini (directly or through OpenRouter) dresses the whole outfit in one go
-        setProgressText('Dressing ' + pieces.length + (pieces.length === 1 ? ' piece' : ' pieces') + (info.provider === 'openrouter' ? ' with Nano Banana' : ' with Gemini'));
+      if (info.provider === 'outfit') {
+        // The whole outfit goes in one picture
+        setProgressText('Dressing ' + pieces.length + (pieces.length === 1 ? ' piece' : ' pieces') + '…');
         const r = await fetch('/api/try-on', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -159,7 +160,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         const garments = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(baseCategory(p.category)) === -1);
         const skipped = pieces.filter(p => ADD_ON_CATEGORIES.indexOf(baseCategory(p.category)) !== -1);
         if (garments.length === 0) {
-          const err = new Error('FASHN only dresses clothes, so shoes, bags, belts and jewellery can\'t be shown on their own. Add a top or bottom, or switch to a Gemini key, which handles them.');
+          const err = new Error('Try-on can only dress clothes right now, so shoes, bags, belts and jewellery can\'t be shown on their own. Add a top or bottom too.');
           throw err;
         }
         for (let k = 0; k < garments.length; k++) {
@@ -167,7 +168,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
           current = await dressOne(current, garments[k]);
         }
         if (skipped.length) {
-          setNotice('Dressed the clothes. FASHN leaves out ' + skipped.map(p => p.name).join(', ') + ', since it only does clothing. A Gemini key shows shoes, bags, belts and jewellery too.');
+          setNotice('Dressed the clothes. ' + skipped.map(p => p.name).join(', ') + ' can\'t be shown in a try-on yet.');
         }
       }
       setGeneratedImage(current);
@@ -176,7 +177,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
     } catch (e) {
       if (e.message !== 'cancelled') {
         setNotice(e.code === 'not_configured'
-          ? 'Real try-on isn\'t switched on yet. It starts working once an OpenRouter, Gemini or FASHN API key is added in Vercel (see the README).'
+          ? 'Try-on isn\'t switched on yet.'
           : e.message);
       }
     } finally {
@@ -228,10 +229,11 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
   };
 
   // Open the carousel for a saved look from the history strip
-  const openLook = (gen) => {
+  const openLook = (gen, wearNow) => {
     const byId = {};
     rack.forEach(i => { byId[i.id] = i; });
     const items = (gen.pieces && gen.pieces.length ? gen.pieces : (gen.items || []).map(id => byId[id]).filter(Boolean));
+    if (wearNow) { onSetOutfit(items); setGeneratedImage(gen.imageUrl); return; }
     setShowcase({ kind:'look', title: gen.label || 'Saved look', subtitle: 'Saved look · ' + formatRelTime(gen.timestamp), items, gen });
   };
 
@@ -319,6 +321,27 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
               <button onClick={() => setNotice(null)} style={{ marginLeft:'8px', background:'none', border:'none', color:'var(--color-gold)', cursor:'pointer', fontSize:'0.8rem', textDecoration:'underline' }}>OK</button>
             </div>
           )}
+        </div>
+
+        {/* Saved looks: every try-on lands here by itself. Tap one to see it large. */}
+        <div ref={savedLooksRef} style={{ margin:'12px 12px 4px', border:'1px solid var(--color-border)', borderRadius:'var(--radius-md)', background:'var(--color-surface)' }}>
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 12px 0' }}>
+            <div style={sectionLabel}>Saved looks · {generations.length}</div>
+            {generations.length >= 2 && (
+              <button onClick={() => setShowCompare(true)} style={{ padding:'4px 12px', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', background:'transparent', color:'var(--color-gold)', fontSize:'0.72rem', cursor:'pointer' }}>⊞ Compare</button>
+            )}
+          </div>
+          <ScrollRow style={{ alignItems:'flex-start', padding:'10px 12px 12px', gap:'10px' }}>
+            {generations.map(gen => (
+              <button key={gen.id} onClick={() => setViewLook(gen)} aria-label={'See ' + (gen.label || 'saved look') + ' large'} style={{ flexShrink:0, textAlign:'center', background:'none', border:'none', padding:0, cursor:'pointer', color:'var(--color-text-muted)' }}>
+                <img referrerPolicy="no-referrer" src={gen.imageUrl} alt="" draggable="false" style={{ width:'72px', height:'96px', objectFit:'cover', borderRadius:'36px 36px 8px 8px', border:'1.5px solid var(--color-sage)', display:'block' }} />
+                <div style={{ fontSize:'0.62rem', marginTop:'4px' }}>{formatRelTime(gen.timestamp)}</div>
+              </button>
+            ))}
+            {generations.length === 0 && (
+              <div style={{ fontSize:'0.76rem', color:'var(--color-text-muted)', lineHeight:1.4 }}>Every try-on is saved here by itself. Press Visualize Fit to make your first look.</div>
+            )}
+          </ScrollRow>
         </div>
 
         {/* The Rail */}
@@ -463,25 +486,6 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
         })}
         </div>
 
-        {/* Session Filmstrip: tap a saved look to open it in the showcase */}
-        <div ref={savedLooksRef} style={{ borderTop:'1px solid var(--color-border)', marginTop:'6px' }}>
-        <ScrollRow style={{ alignItems:'center', padding:'12px 16px 16px', gap:'10px' }}>
-          <div style={{ ...sectionLabel, flexShrink:0, marginRight:'2px' }}>Saved looks</div>
-          {generations.map(gen => (
-            <button key={gen.id} onClick={() => openLook(gen)} aria-label={'Open ' + (gen.label || 'saved look')} style={{ flexShrink:0, textAlign:'center', background:'none', border:'none', padding:0, cursor:'pointer', color:'var(--color-text-muted)' }}>
-              <img referrerPolicy="no-referrer" src={gen.imageUrl} alt="" style={{ width:'54px', height:'68px', objectFit:'cover', borderRadius:'27px 27px 6px 6px', border:'1.5px solid var(--color-sage)', display:'block' }} />
-              <div style={{ fontSize:'0.58rem', marginTop:'3px' }}>{formatRelTime(gen.timestamp)}</div>
-            </button>
-          ))}
-          {generations.length === 0 && (
-            <div style={{ fontSize:'0.74rem', color:'var(--color-text-light)', flexShrink:0 }}>Your looks will appear here</div>
-          )}
-          <button onClick={() => generations.length >= 2 ? setShowCompare(true) : setNotice('Make at least two looks to compare them side by side.')}
-            style={{ marginLeft:'auto', flexShrink:0, padding:'6px 14px', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', background:'transparent', color:'var(--color-gold)', fontSize:'0.76rem', cursor:'pointer', whiteSpace:'nowrap' }}>
-            ⊞ Compare
-          </button>
-        </ScrollRow>
-        </div>
       </div>
 
       {/* Visualize Button */}
@@ -493,6 +497,13 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
       </div>
 
       {zoomImage && <LookViewer src={zoomImage} onClose={() => setZoomImage(null)} />}
+      {viewLook && (
+        <LookViewer src={viewLook.imageUrl} onClose={() => setViewLook(null)} caption={'Saved look · ' + formatRelTime(viewLook.timestamp)}
+          actions={[
+            { label: 'Wear this look again', onClick: () => { const g = viewLook; setViewLook(null); openLook(g, true); } },
+            { label: 'See the pieces', onClick: () => { const g = viewLook; setViewLook(null); openLook(g); } },
+          ]} />
+      )}
 
       {/* Showcase carousel for a saved look or a shop's collection */}
       {showcase && (
@@ -600,7 +611,7 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
 
 
 // A picture open full screen: zoom with the wheel, a pinch, double-click or the buttons; drag to move around
-function LookViewer({ src, onClose }) {
+function LookViewer({ src, onClose, actions, caption }) {
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const pointers = useRef({});
@@ -652,7 +663,7 @@ function LookViewer({ src, onClose }) {
           {scale > 1 && <button onClick={() => zoomTo(1)} style={btn}>Fit</button>}
         </div>
         <div style={{ display:'flex', gap:'6px' }}>
-          <a href={src} download={'drape-look-' + Date.now() + '.png'} style={btn}>⬇ Save picture</a>
+          <button onClick={() => savePicture(src)} style={btn}>⬇ Save picture</button>
           <button onClick={onClose} aria-label="Close" style={btn}>✕</button>
         </div>
       </div>
@@ -662,7 +673,37 @@ function LookViewer({ src, onClose }) {
         <img src={src} alt="Your look" draggable="false" referrerPolicy="no-referrer"
           style={{ maxWidth:'100%', maxHeight:'100%', objectFit:'contain', transform:'translate(' + pos.x + 'px,' + pos.y + 'px) scale(' + scale + ')', transition: pointers.current && Object.keys(pointers.current).length ? 'none' : 'transform 0.15s ease', userSelect:'none' }} />
       </div>
-      <div style={{ textAlign:'center', color:'rgba(243,237,228,0.6)', fontSize:'0.72rem', padding:'8px 12px 14px' }}>Scroll, pinch or double-click to zoom. Drag to look around.</div>
+      {actions && actions.length > 0 && (
+        <div style={{ display:'flex', justifyContent:'center', gap:'8px', flexWrap:'wrap', padding:'8px 12px 0' }}>
+          {actions.map(a => <button key={a.label} onClick={a.onClick} style={btn}>{a.label}</button>)}
+        </div>
+      )}
+      <div style={{ textAlign:'center', color:'rgba(243,237,228,0.6)', fontSize:'0.72rem', padding:'8px 12px 14px' }}>{caption ? caption + ' · ' : ''}Scroll, pinch or double-click to zoom. Drag to look around.</div>
     </div>
   );
+}
+
+
+// Download a look to the computer or phone. A picture from another site has to be fetched first.
+async function savePicture(src) {
+  let href = src;
+  let made = null;
+  try {
+    // Big pictures download more reliably as a file than as a long data link
+    {
+      const blob = await fetch(src).then(r => r.blob());
+      made = URL.createObjectURL(blob);
+      href = made;
+    }
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = 'drape-look-' + new Date().toISOString().slice(0, 10) + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (e) {
+    window.open(src, '_blank', 'noopener');
+  } finally {
+    if (made) setTimeout(() => URL.revokeObjectURL(made), 10000);
+  }
 }

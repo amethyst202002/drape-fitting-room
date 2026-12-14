@@ -161,6 +161,51 @@ const MOCK_AI_RESPONSES = {
 // Filled with real try-on results during the session
 const MOCK_GENERATIONS = [];
 
+// ── Saving your rack in this browser ─────────────────────────────────────────
+// Pictures can be large, so everything goes in IndexedDB (localStorage only as a backup for small saves).
+const DRAPE_DB = { name: 'drape', store: 'kv', key: 'rack-v1' };
+
+function openDrapeDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('no IndexedDB'));
+    const req = indexedDB.open(DRAPE_DB.name, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore(DRAPE_DB.store); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadSavedRack() {
+  try {
+    const db = await openDrapeDb();
+    const value = await new Promise((resolve, reject) => {
+      const req = db.transaction(DRAPE_DB.store, 'readonly').objectStore(DRAPE_DB.store).get(DRAPE_DB.key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (value) return value;
+  } catch (e) { /* fall back below */ }
+  try { return JSON.parse(localStorage.getItem('drape.' + DRAPE_DB.key) || 'null'); } catch (e) { return null; }
+}
+
+async function saveRackNow(data) {
+  try {
+    const db = await openDrapeDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(DRAPE_DB.store, 'readwrite');
+      tx.objectStore(DRAPE_DB.store).put(data, DRAPE_DB.key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    return true;
+  } catch (e) {
+    try { localStorage.setItem('drape.' + DRAPE_DB.key, JSON.stringify(data)); return true; } catch (e2) { return false; }
+  }
+}
+
 // UniversalRack.jsx — Screen 1: Home / Universal Rack
 // No import/export — global Babel CDN scope
 
@@ -1912,6 +1957,37 @@ function App() {
   const [pendingCollection, setPendingCollection] = useState(null);
   // Your own categories (Jacket, Sweater...). The shared CATEGORIES list is updated to match.
   const [customCategories, setCustomCategories] = useState(() => CATEGORIES.filter(c => c.custom).map(c => ({ value: c.value, label: c.label, base: c.base })));
+
+  // Keep the rack, closet, look, model photo and saved looks in this browser
+  const [restored, setRestored] = useState(false);
+  const saveTimer = useRef(null);
+  const saveWarned = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    loadSavedRack().then(saved => {
+      if (cancelled) return;
+      if (saved && saved.v === 1) {
+        if (Array.isArray(saved.universalRack)) setUniversalRack(saved.universalRack);
+        if (Array.isArray(saved.virtualCloset)) setVirtualCloset(saved.virtualCloset);
+        if (Array.isArray(saved.activeOutfit)) setActiveOutfit(saved.activeOutfit);
+        if (saved.stylingOptions && typeof saved.stylingOptions === 'object') setStylingOptions(saved.stylingOptions);
+        if (saved.modelConfig && saved.modelConfig.imageUrl) setModelConfig(saved.modelConfig);
+        if (Array.isArray(saved.generations)) setGenerations(saved.generations);
+      }
+      setRestored(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+  useEffect(() => {
+    if (!restored) return; // don't overwrite the saved rack with an empty one before it loads
+    clearTimeout(saveTimer.current);
+    const data = { v: 1, savedAt: Date.now(), universalRack, virtualCloset, activeOutfit, stylingOptions, modelConfig, generations };
+    saveTimer.current = setTimeout(() => {
+      saveRackNow(data).then(ok => {
+        if (!ok && !saveWarned.current) { saveWarned.current = true; showToast("This browser wouldn't let DRAPE save your rack"); }
+      });
+    }, 400);
+  }, [restored, universalRack, virtualCloset, activeOutfit, stylingOptions, modelConfig, generations]);
 
   const showToast = useCallback((message) => {
     const id = Date.now() + Math.random();

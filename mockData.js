@@ -157,3 +157,48 @@ const MOCK_AI_RESPONSES = {
 
 // Filled with real try-on results during the session
 const MOCK_GENERATIONS = [];
+
+// ── Saving your rack in this browser ─────────────────────────────────────────
+// Pictures can be large, so everything goes in IndexedDB (localStorage only as a backup for small saves).
+const DRAPE_DB = { name: 'drape', store: 'kv', key: 'rack-v1' };
+
+function openDrapeDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('no IndexedDB'));
+    const req = indexedDB.open(DRAPE_DB.name, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore(DRAPE_DB.store); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadSavedRack() {
+  try {
+    const db = await openDrapeDb();
+    const value = await new Promise((resolve, reject) => {
+      const req = db.transaction(DRAPE_DB.store, 'readonly').objectStore(DRAPE_DB.store).get(DRAPE_DB.key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (value) return value;
+  } catch (e) { /* fall back below */ }
+  try { return JSON.parse(localStorage.getItem('drape.' + DRAPE_DB.key) || 'null'); } catch (e) { return null; }
+}
+
+async function saveRackNow(data) {
+  try {
+    const db = await openDrapeDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(DRAPE_DB.store, 'readwrite');
+      tx.objectStore(DRAPE_DB.store).put(data, DRAPE_DB.key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    return true;
+  } catch (e) {
+    try { localStorage.setItem('drape.' + DRAPE_DB.key, JSON.stringify(data)); return true; } catch (e2) { return false; }
+  }
+}

@@ -25,6 +25,37 @@ function App() {
   // Your own categories (Jacket, Sweater...). The shared CATEGORIES list is updated to match.
   const [customCategories, setCustomCategories] = useState(() => CATEGORIES.filter(c => c.custom).map(c => ({ value: c.value, label: c.label, base: c.base })));
 
+  // Keep the rack, closet, look, model photo and saved looks in this browser
+  const [restored, setRestored] = useState(false);
+  const saveTimer = useRef(null);
+  const saveWarned = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    loadSavedRack().then(saved => {
+      if (cancelled) return;
+      if (saved && saved.v === 1) {
+        if (Array.isArray(saved.universalRack)) setUniversalRack(saved.universalRack);
+        if (Array.isArray(saved.virtualCloset)) setVirtualCloset(saved.virtualCloset);
+        if (Array.isArray(saved.activeOutfit)) setActiveOutfit(saved.activeOutfit);
+        if (saved.stylingOptions && typeof saved.stylingOptions === 'object') setStylingOptions(saved.stylingOptions);
+        if (saved.modelConfig && saved.modelConfig.imageUrl) setModelConfig(saved.modelConfig);
+        if (Array.isArray(saved.generations)) setGenerations(saved.generations);
+      }
+      setRestored(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+  useEffect(() => {
+    if (!restored) return; // don't overwrite the saved rack with an empty one before it loads
+    clearTimeout(saveTimer.current);
+    const data = { v: 1, savedAt: Date.now(), universalRack, virtualCloset, activeOutfit, stylingOptions, modelConfig, generations };
+    saveTimer.current = setTimeout(() => {
+      saveRackNow(data).then(ok => {
+        if (!ok && !saveWarned.current) { saveWarned.current = true; showToast("This browser wouldn't let DRAPE save your rack"); }
+      });
+    }, 400);
+  }, [restored, universalRack, virtualCloset, activeOutfit, stylingOptions, modelConfig, generations]);
+
   const showToast = useCallback((message) => {
     const id = Date.now() + Math.random();
     setToasts(prev => [...prev, { id, message }]);

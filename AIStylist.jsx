@@ -64,7 +64,7 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
       const inLook = (id) => (activeOutfit || []).some(o => o.id === id);
       const recItems = [];
       (resp.recommendations || []).forEach(cat => {
-        const pick = (rack || []).find(i => i.category === cat && !inLook(i.id) && !recItems.includes(i));
+        const pick = (rack || []).find(i => baseCategory(i.category) === cat && !inLook(i.id) && !recItems.includes(i));
         if (pick) recItems.push(pick);
       });
       const emptyNote = recItems.length === 0
@@ -165,7 +165,7 @@ function AIStylist({ isOpen, onClose, rack, activeOutfit, aiResponses, onAddToOu
                     <div style={{ display:'flex', gap:'10px', overflowX:'auto', marginTop:'12px', paddingBottom:'4px', scrollbarWidth:'none' }}>
                       {msg.recommendations.map(item => (
                         <div key={item.id} style={{ width:'110px', flexShrink:0, background:'var(--color-surface-2)', borderRadius:'var(--radius-md)', overflow:'hidden', boxShadow:'var(--shadow-sm)' }}>
-                          <img src={item.imageUrl} alt={item.name} style={{ width:'110px', height:'80px', objectFit:'cover', display:'block' }} />
+                          <img referrerPolicy="no-referrer" src={item.imageUrl} alt={item.name} style={{ width:'110px', height:'80px', objectFit:'cover', display:'block' }} />
                           <div style={{ padding:'6px 8px' }}>
                             <div style={{ fontSize:'0.72rem', fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{item.name}</div>
                             <div style={{ fontSize:'0.62rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.05em', marginTop:'1px' }}>{item.brand}</div>

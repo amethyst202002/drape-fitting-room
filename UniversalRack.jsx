@@ -33,7 +33,172 @@ function shrinkImage(file, maxSide) {
   });
 }
 
-function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist }) {
+// A sideways-scrolling row that also works with a mouse: the wheel scrolls it sideways, you can drag it,
+// and arrow buttons appear at either end when there's more to see.
+function ScrollRow({ style, children, arrows, arrowTop }) {
+  const ref = useRef(null);
+  const drag = useRef({ down:false, startX:0, startLeft:0, moved:false, suppress:false });
+  const [edges, setEdges] = useState({ left:false, right:false });
+
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setEdges(prev => (prev.left === left && prev.right === right) ? prev : { left, right });
+  }, []);
+
+  useEffect(update);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Mouse wheel (up/down) scrolls the row sideways; at either end the page scrolls as usual
+    const onWheel = (e) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; // trackpad side swipes already scroll it
+      const max = el.scrollWidth - el.clientWidth;
+      if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+    };
+    el.addEventListener('wheel', onWheel, { passive:false });
+    el.addEventListener('scroll', update, { passive:true });
+    window.addEventListener('resize', update);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [update]);
+
+  // Click and drag with a mouse to slide the row
+  const onMouseDown = (e) => {
+    const el = ref.current;
+    if (!el || e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
+    drag.current = { down:true, startX:e.clientX, startLeft:el.scrollLeft, moved:false, suppress:false };
+    const onMove = (ev) => {
+      const dx = ev.clientX - drag.current.startX;
+      if (!drag.current.moved && Math.abs(dx) > 6) { drag.current.moved = true; el.style.scrollSnapType = 'none'; }
+      if (drag.current.moved) el.scrollLeft = drag.current.startLeft - dx;
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      el.style.scrollSnapType = '';
+      if (drag.current.moved) drag.current.suppress = true; // a drag isn't a tap on a piece
+      drag.current.down = false;
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+  const onClickCapture = (e) => {
+    if (drag.current.suppress) { e.stopPropagation(); e.preventDefault(); drag.current.suppress = false; }
+  };
+
+  const nudge = (dir) => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.75), behavior:'smooth' });
+  };
+  const arrowBtn = (side) => ({
+    position:'absolute', top: arrowTop || '50%', [side]:'2px', transform:'translateY(-50%)', zIndex:4,
+    width:'30px', height:'30px', borderRadius:'50%', border:'1px solid var(--color-sage)',
+    background:'rgba(30,27,34,0.92)', color:'var(--color-gold)', fontSize:'1rem', lineHeight:1,
+    cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'var(--shadow-md)', padding:0,
+  });
+
+  return (
+    <div style={{ position:'relative' }}>
+      <div ref={ref} onMouseDown={onMouseDown} onClickCapture={onClickCapture} onDragStart={e => e.preventDefault()}
+        style={{ display:'flex', overflowX:'auto', scrollbarWidth:'none', WebkitOverflowScrolling:'touch', ...style }}>
+        {children}
+      </div>
+      {arrows !== false && edges.left && <button type="button" aria-label="Scroll left" onClick={() => nudge(-1)} style={arrowBtn('left')}>‹</button>}
+      {arrows !== false && edges.right && <button type="button" aria-label="Scroll right" onClick={() => nudge(1)} style={arrowBtn('right')}>›</button>}
+    </div>
+  );
+}
+
+// Reads a picture or a link from the clipboard when a Paste button is pressed (Chrome and Edge ask once for permission)
+async function readClipboard() {
+  if (navigator.clipboard && navigator.clipboard.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const type = it.types.find(t => t.indexOf('image/') === 0);
+        if (type) {
+          const blob = await it.getType(type);
+          return { file: new File([blob], 'Pasted picture.' + (type.split('/')[1] || 'png'), { type }) };
+        }
+      }
+      for (const it of items) {
+        if (it.types.indexOf('text/plain') !== -1) return { text: (await (await it.getType('text/plain')).text()).trim() };
+      }
+    } catch (e) { /* no permission or nothing readable: fall through */ }
+  }
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    try { return { text: (await navigator.clipboard.readText()).trim() }; } catch (e) { /* fall through */ }
+  }
+  return null;
+}
+
+// Category chips, plus your own categories: add one with "+ New", remove one with its small ×
+function CategoryPicker({ value, onChange, onAddCategory, onDeleteCategory, onSetCategoryBase }) {
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState('');
+  const current = CATEGORY_BY_VALUE[value];
+  const submit = () => {
+    const c = onAddCategory ? onAddCategory(text) : null;
+    if (c) onChange(c.value);
+    setAdding(false);
+    setText('');
+  };
+  const chipStyle = (on) => ({
+    padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
+    border: on ? 'none' : '1px solid var(--color-border)',
+    background: on ? 'var(--color-sage)' : 'var(--color-surface)',
+    color: on ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
+  });
+  return (
+    <div style={{ marginBottom:'16px' }}>
+      <div style={{ display:'flex', flexWrap:'wrap', gap:'8px' }}>
+        {CATEGORIES.map(c => (
+          <span key={c.value} style={{ position:'relative', display:'inline-flex' }}>
+            <button type="button" aria-pressed={value === c.value} onClick={() => onChange(c.value)}
+              style={{ ...chipStyle(value === c.value), paddingRight: c.custom && onDeleteCategory ? '26px' : '14px' }}>{c.label}</button>
+            {c.custom && onDeleteCategory && (
+              <button type="button" aria-label={'Delete the ' + c.label + ' category'} title="Delete this category"
+                onClick={() => { if (window.confirm('Delete the "' + c.label + '" category? Pieces in it move to ' + CATEGORY_BY_VALUE[c.base].label + '.')) { if (value === c.value) onChange(c.base); onDeleteCategory(c.value); } }}
+                style={{ position:'absolute', right:'6px', top:'50%', transform:'translateY(-50%)', width:'16px', height:'16px', borderRadius:'50%', border:'none', padding:0, background:'rgba(0,0,0,0.25)', color: value === c.value ? 'var(--color-on-accent)' : 'var(--color-text-muted)', fontSize:'0.7rem', lineHeight:'16px', cursor:'pointer' }}>×</button>
+            )}
+          </span>
+        ))}
+        {adding ? (
+          <span style={{ display:'inline-flex', gap:'6px', alignItems:'center' }}>
+            <input autoFocus value={text} maxLength={24} placeholder="e.g. Jacket" onChange={e => setText(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } if (e.key === 'Escape') { setAdding(false); setText(''); } }}
+              style={{ width:'120px', padding:'7px 12px', borderRadius:'var(--radius-pill)', border:'1px solid var(--color-sage)', fontSize:'0.8rem', outline:'none' }} />
+            <button type="button" onClick={submit} disabled={!text.trim()} style={{ ...chipStyle(true), opacity: text.trim() ? 1 : 0.5 }}>Add</button>
+            <button type="button" onClick={() => { setAdding(false); setText(''); }} aria-label="Cancel" style={{ background:'none', border:'none', color:'var(--color-text-muted)', cursor:'pointer', fontSize:'1rem' }}>×</button>
+          </span>
+        ) : (
+          onAddCategory && <button type="button" onClick={() => setAdding(true)} style={{ ...chipStyle(false), borderStyle:'dashed', color:'var(--color-gold)' }}>+ New category</button>
+        )}
+      </div>
+      {current && current.custom && onSetCategoryBase && (
+        <div style={{ marginTop:'10px', fontSize:'0.76rem', color:'var(--color-text-muted)', display:'flex', alignItems:'center', gap:'8px' }}>
+          Tried on as
+          <select value={current.base} onChange={e => onSetCategoryBase(current.value, e.target.value)}
+            style={{ padding:'4px 8px', borderRadius:'var(--radius-sm)', border:'1px solid var(--color-border)', fontSize:'0.76rem' }}>
+            {CATEGORIES.filter(c => !c.custom).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase }) {
   const collections = shopCollections(rack);
   const [chosenFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
@@ -41,8 +206,12 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
   const [importUrl, setImportUrl] = useState('');
   const [importedItem, setImportedItem] = useState(null);
   const [pendingPhoto, setPendingPhoto] = useState(null);   // an uploaded photo waiting for "what is it?"
+  const [importError, setImportError] = useState('');
+  const [pasteHint, setPasteHint] = useState('');
   const fileInputRef = useRef(null);
   const screenshotInputRef = useRef(null);
+  const importPicRef = useRef(null);
+  const pasteRef = useRef(null);
 
   // Filter tabs: All, then each category that's on the rack, then My Closet
   const filters = ['All'].concat(CATEGORIES.filter(c => rack.some(i => i.category === c.value)).map(c => c.plural), ['My Closet']);
@@ -62,16 +231,21 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
 
   const domainOf = (url) => { try { return new URL(url).hostname.replace('www.',''); } catch(e) { return 'Store'; } };
 
-  const handleImport = async () => {
-    const url = importUrl.trim();
+  const handleImport = async (urlArg) => {
+    const url = String(typeof urlArg === 'string' ? urlArg : importUrl).trim();
     if (!url) return;
     setImportStep(1);
+    setImportError('');
     let item = null;
+    let blocked = false;
 
     // 1. Our own importer (Vercel function): reads Shopify product data or the page's product tags
     try {
       const r = await fetch('/api/import-product?url=' + encodeURIComponent(url));
-      if (r.ok) {
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        blocked = !!err.blocked;
+      } else {
         const d = await r.json();
         if (d && d.name) {
           item = {
@@ -90,28 +264,100 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
       try {
         const r = await fetch('https://api.microlink.io?url=' + encodeURIComponent(url));
         const d = ((await r.json()) || {}).data || {};
-        if (d.title) {
+        if (d.title && !/pardon our interruption|access denied|security|captcha|just a moment/i.test(d.title)) {
           item = {
             name: d.title,
             brand: d.publisher || d.author || domainOf(url),
             price: d.price || 'See site',
-            imageUrl: (d.image && d.image.url) || null,
+            imageUrl: (d.image && d.image.url && !/logo/i.test(d.image.url)) ? d.image.url : null,
             category: guessCategory(d.title),
           };
         }
       } catch (e) { /* fall through */ }
     }
 
-    // 3. Nothing readable: keep the link with a placeholder so the user can still add it
+    // 3. Nothing readable: keep the link so the user can still add it, and ask them for the picture
     if (!item) {
       item = { name: 'Product from ' + domainOf(url), brand: domainOf(url), price: 'See site', imageUrl: null, category: 'top' };
+      setImportError(blocked
+        ? domainOf(url) + ' doesn\'t let apps read its pages, so I couldn\'t get the details.'
+        : 'I couldn\'t read the details from that page.');
     }
 
     if (item.name.length > 60) item.name = item.name.slice(0, 60) + '...';
-    if (!item.imageUrl) item.imageUrl = 'https://picsum.photos/seed/import' + Date.now() + '/400/500';
+    if (!item.imageUrl) { item.imageUrl = NO_PICTURE; item.noImage = true; }
     item.sourceUrl = url;
     setImportedItem(item);
     setImportStep(2);
+  };
+
+  // A picture for the imported piece, pasted or chosen, when the shop didn't give one (or gave the wrong one)
+  const setImportPicture = (dataUrl) => setImportedItem(prev => prev ? ({ ...prev, imageUrl: dataUrl, noImage: false }) : prev);
+  const handleImportPicFile = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (file) shrinkImage(file).then(d => { if (d) setImportPicture(d); });
+  };
+
+  // Something pasted (Ctrl+V / Cmd+V, or the Paste button): a picture or a product link
+  const usePasted = (pasted) => {
+    if (!pasted) return false;
+    const { dataUrl, name, text } = pasted;
+    if (dataUrl) {
+      if (showImportModal && importStep === 2) { setImportPicture(dataUrl); return true; }
+      if (pendingPhoto) { setPendingPhoto(prev => ({ ...prev, dataUrl })); return true; }
+      setShowImportModal(false);
+      setPendingPhoto({ kind:'screenshot', file:{ name: name || 'Pasted picture.png' }, dataUrl, category: guessCategory(name || '') });
+      return true;
+    }
+    if (text && /^https?:\/\/\S+$/i.test(text) && !pendingPhoto && !(showImportModal && importStep !== 0)) {
+      setImportUrl(text);
+      setShowImportModal(true);
+      handleImport(text);
+      return true;
+    }
+    return false;
+  };
+
+  pasteRef.current = async (e) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const inField = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    const fromItems = Array.from(dt.items || []).filter(i => i.kind === 'file' && i.type.indexOf('image/') === 0).map(i => i.getAsFile()).filter(Boolean);
+    const file = fromItems[0] || Array.from(dt.files || []).find(f => f.type.indexOf('image/') === 0);
+    if (file) {
+      e.preventDefault();
+      const dataUrl = await shrinkImage(file);
+      if (dataUrl) usePasted({ dataUrl, name: file.name && file.name !== 'image.png' ? file.name : 'Pasted picture.png' });
+      return;
+    }
+    if (inField) return; // typing a link into the box: let it paste normally
+    const html = dt.getData('text/html') || '';
+    const imgSrc = (html.match(/<img[^>]+src=["'](https:\/\/[^"']+)["']/i) || [])[1];
+    if (imgSrc) { e.preventDefault(); usePasted({ dataUrl: imgSrc.replace(/&amp;/g, '&') }); return; }
+    if (usePasted({ text: (dt.getData('text/plain') || '').trim() })) e.preventDefault();
+  };
+
+  useEffect(() => {
+    const onPaste = (e) => pasteRef.current && pasteRef.current(e);
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
+
+  const handlePasteButton = async () => {
+    setPasteHint('');
+    const got = await readClipboard();
+    if (got && got.file) {
+      const dataUrl = await shrinkImage(got.file);
+      if (dataUrl && usePasted({ dataUrl, name: 'Pasted picture.png' })) return;
+    }
+    if (got && got.text && usePasted({ text: got.text })) return;
+    setPasteHint(got ? 'Nothing to paste: copy a picture or a product link first.' : 'Press Ctrl+V (or ⌘V on a Mac) to paste.');
+    setTimeout(() => setPasteHint(''), 4000);
+  };
+
+  const confirmDelete = (item) => {
+    if (onDeleteItem && window.confirm('Remove "' + item.name + '" from your ' + (item.owned ? 'closet' : 'rack') + '?')) onDeleteItem(item.id);
   };
 
   const addPendingPhoto = () => {
@@ -132,6 +378,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     setImportStep(0);
     setImportUrl('');
     setImportedItem(null);
+    setImportError('');
   };
 
   const handleFileChange = (e) => {
@@ -162,19 +409,20 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
     sageBtnFull: { width:'100%', background:'var(--color-sage)', color:'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-md)', padding:'13px', fontSize:'0.95rem', fontWeight:600, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:'8px' },
     outlineBtn: { width:'100%', background:'transparent', color:'var(--color-sage)', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-md)', padding:'10px', fontSize:'0.88rem', fontWeight:500, cursor:'pointer', marginTop:'10px' },
     storeNote: { fontSize:'0.72rem', color:'var(--color-text-light)', textAlign:'center', marginTop:'10px' },
-    tabsRow: { display:'flex', overflowX:'auto', padding:'0 16px 14px', gap:'8px', scrollbarWidth:'none', WebkitOverflowScrolling:'touch' },
+    tabsRow: { padding:'0 16px 14px', gap:'8px' },
     grid: { display:'grid', gridTemplateColumns:'1fr 1fr', gap:'12px', padding:'0 16px' },
     card: { position:'relative', borderRadius:'var(--radius-md)', overflow:'hidden', background:'var(--color-surface)', boxShadow:'var(--shadow-sm)', cursor:'pointer' },
     imgWrap: (inOutfit) => ({ position:'relative', paddingTop:'133%', overflow:'hidden', outline: inOutfit ? '2.5px solid var(--color-sage)' : 'none', outlineOffset:'-2.5px' }),
     img: { position:'absolute', top:0, left:0, width:'100%', height:'100%', objectFit:'cover' },
     mineBadge: { position:'absolute', top:'8px', left:'8px', background:'var(--color-gold)', color:'var(--color-on-accent)', fontSize:'0.58rem', fontWeight:700, padding:'3px 8px', borderRadius:'var(--radius-pill)', letterSpacing:'0.08em', zIndex:2 },
     addBtn: (inOutfit) => ({ position:'absolute', bottom:'8px', right:'8px', width:'32px', height:'32px', borderRadius:'50%', background: inOutfit ? 'var(--color-sage)' : 'var(--color-cta)', color:'var(--color-on-accent)', border:'none', fontSize:inOutfit?'1rem':'1.2rem', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'var(--shadow-sm)', zIndex:2, transition:'var(--transition)' }),
+    trashBtn: { position:'absolute', top:'6px', right:'6px', width:'30px', height:'30px', borderRadius:'50%', background:'rgba(30,27,34,0.78)', border:'1px solid var(--color-border)', color:'var(--color-text)', fontSize:'0.85rem', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', zIndex:2, padding:0 },
     cardInfo: { padding:'8px 10px 10px' },
     brand: { fontSize:'0.6rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em' },
     name: { fontSize:'0.85rem', fontWeight:600, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', marginTop:'2px' },
     price: { fontSize:'0.82rem', color:'var(--color-sage-dark)', fontWeight:500, marginTop:'2px' },
     tray: { position:'fixed', bottom:'56px', left:0, right:0, maxWidth:'430px', margin:'0 auto', zIndex:50, background:'var(--color-surface)', padding:'12px 16px 14px', borderTop:'1px solid var(--color-border)', boxShadow:'0 -4px 20px rgba(0,0,0,0.08)', animation:'slideUp 0.3s ease' },
-    trayRow: { display:'flex', alignItems:'center', gap:'8px', overflowX:'auto', marginBottom:'10px', scrollbarWidth:'none' },
+    trayRow: { alignItems:'center', gap:'8px', marginBottom:'10px' },
     trayThumb: { width:'48px', height:'60px', objectFit:'cover', borderRadius:'var(--radius-sm)', flexShrink:0 },
     trayCount: { fontSize:'0.82rem', color:'var(--color-text-muted)', whiteSpace:'nowrap' },
     ctaBtn: { width:'100%', background:'var(--color-cta)', color:'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-md)', padding:'14px', fontFamily:'var(--font-display)', fontSize:'1.1rem', cursor:'pointer', letterSpacing:'0.05em' },
@@ -228,25 +476,31 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
         <div style={{ fontSize:'0.7rem', color:'var(--color-text-light)', textAlign:'center', marginTop:'6px' }}>
           Screenshot a product anywhere → upload here ✦ no sharing required
         </div>
+        <button style={{ ...s.outlineBtn, marginTop:'8px', borderStyle:'dashed' }} onClick={handlePasteButton}>
+          📋 Paste a picture or link
+        </button>
+        <div style={{ fontSize:'0.7rem', color: pasteHint ? 'var(--color-gold)' : 'var(--color-text-light)', textAlign:'center', marginTop:'6px' }}>
+          {pasteHint || 'On a computer: copy a picture or a product link, then press Ctrl+V anywhere here'}
+        </div>
         <div style={s.storeNote}>Works with Zara, ASOS, Modanisa, Net-a-Porter + 500 more</div>
       </div>
 
       {/* Shop collections: open a shop's pieces in the rotating showcase */}
       {collections.length > 0 && onOpenCollection && (
-        <div style={{ display:'flex', gap:'8px', overflowX:'auto', padding:'0 16px 14px', scrollbarWidth:'none', alignItems:'center' }}>
+        <ScrollRow style={{ gap:'8px', padding:'0 16px 14px', alignItems:'center' }} arrowTop="calc(50% - 7px)">
           <span style={{ flexShrink:0, fontSize:'0.64rem', letterSpacing:'0.2em', textTransform:'uppercase', color:'var(--color-gold)', fontWeight:600 }}>Collections</span>
           {collections.map(c => (
             <button key={c.brand} onClick={() => onOpenCollection(c.brand)}
               style={{ flexShrink:0, display:'flex', alignItems:'center', gap:'6px', padding:'5px 12px 5px 5px', borderRadius:'var(--radius-pill)', border:'1px solid var(--color-sage)', background:'transparent', color:'var(--color-text)', fontSize:'0.78rem', cursor:'pointer', whiteSpace:'nowrap' }}>
-              <img src={c.items[0].imageUrl} alt="" style={{ width:'24px', height:'24px', borderRadius:'50%', objectFit:'cover' }} />
+              <img src={c.items[0].imageUrl} alt="" referrerPolicy="no-referrer" style={{ width:'24px', height:'24px', borderRadius:'50%', objectFit:'cover' }} />
               {c.brand} · {c.items.length}
             </button>
           ))}
-        </div>
+        </ScrollRow>
       )}
 
       {/* Filter Tabs */}
-      <div style={s.tabsRow}>
+      <ScrollRow style={s.tabsRow} arrowTop="calc(50% - 7px)">
         {filters.map(f => (
           <button
             key={f}
@@ -261,7 +515,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
             }}
           >{f}</button>
         ))}
-      </div>
+      </ScrollRow>
 
       {/* Section Label */}
       <div style={{ padding:'0 16px 10px', fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.1em', fontWeight:500 }}>
@@ -296,9 +550,13 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
           return (
             <div key={item.id} style={s.card}>
               <div style={s.imgWrap(inOutfit)}>
-                <img src={item.imageUrl} alt={item.name} style={s.img} loading="lazy" />
+                <img src={item.imageUrl} alt={item.name} style={s.img} loading="lazy" referrerPolicy="no-referrer" />
                 {item.owned && <span style={s.mineBadge}>MINE</span>}
-                {item.isScreenshot && <span style={{ ...s.mineBadge, background:'var(--color-beige-dark)', left:'auto', right:'8px' }}>📸</span>}
+                {item.isScreenshot && <span style={{ ...s.mineBadge, background:'var(--color-beige-dark)', top:'auto', bottom:'8px' }}>📸</span>}
+                {onDeleteItem && (
+                  <button aria-label={'Remove ' + item.name} title="Remove from rack" style={s.trashBtn}
+                    onClick={(e) => { e.stopPropagation(); confirmDelete(item); }}>🗑</button>
+                )}
                 <button
                   style={s.addBtn(inOutfit)}
                   onClick={(e) => { e.stopPropagation(); inOutfit ? onRemoveItem(item.id) : onAddItem(item); }}
@@ -319,14 +577,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
       {/* Active Outfit Tray */}
       {activeOutfit.length > 0 && (
         <div style={s.tray}>
-          <div style={s.trayRow}>
+          <ScrollRow style={s.trayRow}>
             <div style={{ fontSize:'0.82rem', color:'var(--color-text-muted)', whiteSpace:'nowrap', flexShrink:0 }}>
               {activeOutfit.length} {activeOutfit.length === 1 ? 'item' : 'items'} selected
             </div>
             {activeOutfit.map(item => (
-              <img key={item.id} src={item.imageUrl} alt={item.name} style={s.trayThumb} />
+              <img key={item.id} src={item.imageUrl} alt={item.name} style={s.trayThumb} referrerPolicy="no-referrer" />
             ))}
-          </div>
+          </ScrollRow>
           <button style={s.ctaBtn} onClick={onOpenFittingRoom}>
             Enter Fitting Room →
           </button>
@@ -349,7 +607,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
                   value={importUrl}
                   onChange={e => setImportUrl(e.target.value)}
                 />
-                <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={handleImport}>
+                <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={() => handleImport()}>
                   Import Product
                 </button>
                 <button style={{ ...s.outlineBtn, marginTop:'10px' }} onClick={() => { setShowImportModal(false); setImportStep(0); }}>
@@ -367,29 +625,30 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
 
             {importStep === 2 && importedItem && (
               <>
+                {importError && (
+                  <div style={{ fontSize:'0.8rem', color:'var(--color-danger)', marginBottom:'10px', lineHeight:1.45 }}>{importError} You can still add it with your own picture.</div>
+                )}
                 <div style={s.parsedCard}>
-                  <img src={importedItem.imageUrl} alt={importedItem.name} style={s.parsedImg} />
-                  <div>
+                  <img src={importedItem.imageUrl} alt={importedItem.name} style={s.parsedImg} referrerPolicy="no-referrer" />
+                  <div style={{ minWidth:0 }}>
                     <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em' }}>{importedItem.brand}</div>
                     <div style={{ fontWeight:600, marginTop:'4px' }}>{importedItem.name}</div>
                     <div style={{ color:'var(--color-sage-dark)', fontWeight:500, marginTop:'4px' }}>{importedItem.price}</div>
+                    <input type="file" ref={importPicRef} accept="image/*" style={{ display:'none' }} onChange={handleImportPicFile} />
+                    <button onClick={() => importPicRef.current && importPicRef.current.click()}
+                      style={{ marginTop:'6px', background:'none', border:'none', padding:0, color:'var(--color-gold)', fontSize:'0.76rem', cursor:'pointer', textDecoration:'underline' }}>
+                      {importedItem.noImage ? 'Choose a picture' : 'Wrong picture? Choose another'}
+                    </button>
                   </div>
                 </div>
+                {importedItem.noImage && (
+                  <div style={{ fontSize:'0.76rem', color:'var(--color-text-muted)', margin:'-6px 0 14px', lineHeight:1.45 }}>
+                    The shop didn't share a picture. On the product page, right-click the photo and pick "Copy image", then press Ctrl+V here.
+                  </div>
+                )}
                 <div style={{ fontSize:'0.72rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'8px' }}>Category</div>
-                <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
-                  {CATEGORIES.map(c => (
-                    <button
-                      key={c.value}
-                      onClick={() => setImportedItem(prev => ({ ...prev, category: c.value }))}
-                      style={{
-                        padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
-                        border: importedItem.category === c.value ? 'none' : '1px solid var(--color-border)',
-                        background: importedItem.category === c.value ? 'var(--color-sage)' : 'var(--color-surface)',
-                        color: importedItem.category === c.value ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
-                      }}
-                    >{c.label}</button>
-                  ))}
-                </div>
+                <CategoryPicker value={importedItem.category} onChange={(v) => setImportedItem(prev => ({ ...prev, category: v }))}
+                  onAddCategory={onAddCategory} onDeleteCategory={onDeleteCategory} onSetCategoryBase={onSetCategoryBase} />
                 <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={handleAddFromModal}>
                   Add to Rack
                 </button>
@@ -408,26 +667,13 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onImportUr
             <div style={s.handle} />
             <div style={s.sheetTitle}>What is this?</div>
             <div style={s.parsedCard}>
-              <img src={pendingPhoto.dataUrl} alt="Your photo" style={s.parsedImg} />
+              <img src={pendingPhoto.dataUrl} alt="Your photo" style={s.parsedImg} referrerPolicy="no-referrer" />
               <div style={{ color:'var(--color-text-muted)', fontSize:'0.85rem' }}>
                 {pendingPhoto.kind === 'own' ? 'Going into My Closet.' : 'Going onto your rack.'} Pick what it is so it hangs in the right spot.
               </div>
             </div>
-            <div style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'16px' }}>
-              {CATEGORIES.map(c => (
-                <button
-                  key={c.value}
-                  aria-pressed={pendingPhoto.category === c.value}
-                  onClick={() => setPendingPhoto(prev => ({ ...prev, category: c.value }))}
-                  style={{
-                    padding:'7px 14px', borderRadius:'var(--radius-pill)', fontSize:'0.8rem', fontWeight:500, cursor:'pointer',
-                    border: pendingPhoto.category === c.value ? 'none' : '1px solid var(--color-border)',
-                    background: pendingPhoto.category === c.value ? 'var(--color-sage)' : 'var(--color-surface)',
-                    color: pendingPhoto.category === c.value ? 'var(--color-on-accent)' : 'var(--color-text-muted)',
-                  }}
-                >{c.label}</button>
-              ))}
-            </div>
+            <CategoryPicker value={pendingPhoto.category} onChange={(v) => setPendingPhoto(prev => ({ ...prev, category: v }))}
+              onAddCategory={onAddCategory} onDeleteCategory={onDeleteCategory} onSetCategoryBase={onSetCategoryBase} />
             <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={addPendingPhoto}>
               {pendingPhoto.kind === 'own' ? 'Add to My Closet' : 'Add to Rack'}
             </button>

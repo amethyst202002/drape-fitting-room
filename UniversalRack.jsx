@@ -269,7 +269,7 @@ function ShopDetailsFields({ value, onChange, picture }) {
   );
 }
 
-function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onUpdateItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase }) {
+function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onUpdateItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase, onTryTogether }) {
   const collections = shopCollections(rack);
   const [chosenFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
@@ -278,6 +278,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
   const [importedItem, setImportedItem] = useState(null);
   const [pendingPhoto, setPendingPhoto] = useState(null);   // an uploaded photo waiting for "what is it?"
   const [editing, setEditing] = useState(null);             // a piece whose name, shop, price or link is being changed
+  const [lookingAt, setLookingAt] = useState(null);         // "Goes with it" sheet: { id, matches }
   const [importError, setImportError] = useState('');
   const [pasteHint, setPasteHint] = useState('');
   const fileInputRef = useRef(null);
@@ -437,6 +438,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
     setEditing(null);
   };
 
+  // "Goes with it": closet pieces that match a new piece, plus any like it she owns
+  const closet = rack.filter(i => i.owned);
+  const openGoesWith = (item) => {
+    setLookingAt({ id: item.id, loading: true });
+    findMatches(item, closet).then(res => setLookingAt(prev => prev && prev.id === item.id ? { id: item.id, ...res } : prev));
+  };
+  const lookingPiece = lookingAt ? rack.find(i => i.id === lookingAt.id) : null;
+
   const confirmDelete = (item) => {
     if (onDeleteItem && window.confirm('Remove "' + item.name + '" from your ' + (item.owned ? 'closet' : 'rack') + '?')) onDeleteItem(item.id);
   };
@@ -509,6 +518,11 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
     spinner: { width:'40px', height:'40px', border:'3px solid var(--color-sage-light)', borderTopColor:'var(--color-sage)', borderRadius:'50%', animation:'spin 1s linear infinite', margin:'20px auto' },
     parsedCard: { display:'flex', gap:'12px', alignItems:'center', background:'var(--color-surface-2)', padding:'12px', borderRadius:'var(--radius-md)', marginBottom:'16px' },
     parsedImg: { width:'64px', height:'80px', objectFit:'cover', borderRadius:'var(--radius-sm)' },
+    headsUp: { display:'block', width:'100%', textAlign:'left', marginTop:'6px', padding:'5px 8px', background:'var(--color-surface-2)', border:'1px solid var(--color-gold)', borderRadius:'var(--radius-sm)', color:'var(--color-text)', fontSize:'0.7rem', lineHeight:1.35, cursor:'pointer' },
+    goesBtn: { display:'block', width:'100%', marginTop:'6px', padding:'6px 8px', background:'transparent', border:'1px solid var(--color-sage)', borderRadius:'var(--radius-pill)', color:'var(--color-sage)', fontSize:'0.72rem', fontWeight:600, cursor:'pointer' },
+    matchRow: { display:'flex', gap:'10px', alignItems:'center', padding:'10px 0', borderTop:'1px solid var(--color-border)' },
+    matchImg: { width:'52px', height:'66px', objectFit:'cover', borderRadius:'var(--radius-sm)', flexShrink:0 },
+    smallBtn: { background:'var(--color-cta)', color:'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-pill)', padding:'8px 12px', fontSize:'0.75rem', fontWeight:600, cursor:'pointer', whiteSpace:'nowrap', flexShrink:0 },
   };
 
   return (
@@ -647,6 +661,21 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
                 <div style={s.brand}>{item.brand}</div>
                 <div style={s.name}>{item.name}</div>
                 <div style={s.price}>{item.price}</div>
+                {!item.owned && (() => {
+                  const heads = headsUpText(item, closet);
+                  return (
+                    <>
+                      {heads && (
+                        <button style={s.headsUp} onClick={(e) => { e.stopPropagation(); openGoesWith(item); }} title="See the ones you own">
+                          👀 {heads}
+                        </button>
+                      )}
+                      {closet.length > 0 && onTryTogether && (
+                        <button style={s.goesBtn} onClick={(e) => { e.stopPropagation(); openGoesWith(item); }}>✨ Goes with it</button>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           );
@@ -775,6 +804,69 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
           </div>
         </div>
       )}
+      {/* Goes with it: closet pieces that match a new piece, and any like it she already owns */}
+      {lookingAt && lookingPiece && (() => {
+        const piece = lookingPiece;
+        const { same, colourMates } = closetRepeats(piece, closet);
+        const heads = headsUpText(piece, closet);
+        const similar = same.length ? same : (colourMates.length >= 3 ? colourMates : []);
+        const unread = closet.filter(i => !hasTraits(i) && canReadPicture(i)).length;
+        return (
+          <div style={s.overlay} onClick={() => setLookingAt(null)}>
+            <div style={s.sheet} onClick={e => e.stopPropagation()} role="dialog" aria-label="Goes with it">
+              <div style={s.handle} />
+              <div style={{ display:'flex', gap:'12px', alignItems:'center', marginBottom:'14px' }}>
+                <img src={piece.imageUrl} alt={piece.name} style={s.parsedImg} referrerPolicy="no-referrer" />
+                <div style={{ minWidth:0 }}>
+                  <div style={s.sheetTitle}>Goes with it</div>
+                  <div style={{ fontSize:'0.85rem', color:'var(--color-text-muted)', marginTop:'-10px' }}>{piece.name}</div>
+                </div>
+              </div>
+
+              {heads && (
+                <div style={{ background:'var(--color-surface-2)', border:'1px solid var(--color-gold)', borderRadius:'var(--radius-md)', padding:'10px 12px', marginBottom:'14px' }}>
+                  <div style={{ fontSize:'0.85rem', fontWeight:600, marginBottom:'8px' }}>👀 Heads-up: {heads.charAt(0).toLowerCase() + heads.slice(1)}</div>
+                  <ScrollRow style={{ gap:'8px' }}>
+                    {similar.map(i => (
+                      <div key={i.id} style={{ width:'64px', flexShrink:0, textAlign:'center' }}>
+                        <img src={i.imageUrl} alt={i.name} style={{ ...s.matchImg, width:'64px', height:'80px' }} referrerPolicy="no-referrer" />
+                        <div style={{ fontSize:'0.62rem', color:'var(--color-text-muted)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{i.name}</div>
+                      </div>
+                    ))}
+                  </ScrollRow>
+                </div>
+              )}
+
+              <div style={{ fontSize:'0.78rem', color:'var(--color-text-muted)', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'4px' }}>From your closet</div>
+              {lookingAt.loading && <div style={s.spinner} />}
+              {!lookingAt.loading && lookingAt.none && (
+                <div style={{ fontSize:'0.85rem', color:'var(--color-text-muted)', padding:'10px 0', lineHeight:1.5 }}>
+                  Your closet doesn't have pieces of the kind that go with this yet. Add pieces you own with 📷 Add a picture, then "I own it".
+                </div>
+              )}
+              {!lookingAt.loading && !lookingAt.none && lookingAt.picks && lookingAt.picks.length === 0 && (
+                <div style={{ fontSize:'0.85rem', color:'var(--color-text-muted)', padding:'10px 0' }}>Nothing in your closet is a strong match for this one.</div>
+              )}
+              {!lookingAt.loading && (lookingAt.picks || []).map(p => (
+                <div key={p.item.id} style={s.matchRow}>
+                  <img src={p.item.imageUrl} alt={p.item.name} style={s.matchImg} referrerPolicy="no-referrer" />
+                  <div style={{ flex:1, minWidth:0 }}>
+                    <div style={{ fontSize:'0.85rem', fontWeight:600, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{p.item.name}</div>
+                    {p.why && <div style={{ fontSize:'0.75rem', color:'var(--color-text-muted)', lineHeight:1.35 }}>{p.why}</div>}
+                  </div>
+                  <button style={s.smallBtn} onClick={() => { setLookingAt(null); onTryTogether([piece, p.item]); }}>Try together</button>
+                </div>
+              ))}
+              {!lookingAt.loading && unread > 0 && (
+                <div style={{ fontSize:'0.72rem', color:'var(--color-text-light)', marginTop:'10px' }}>
+                  Still getting to know {unread} of your closet {unread === 1 ? 'piece' : 'pieces'}, so suggestions get better in a minute.
+                </div>
+              )}
+              <button style={{ ...s.outlineBtn, marginTop:'16px' }} onClick={() => setLookingAt(null)}>Close</button>
+            </div>
+          </div>
+        );
+      })()}
       {/* Change a piece's name, shop, price or link */}
       {editing && (
         <div style={s.overlay} onClick={() => setEditing(null)}>

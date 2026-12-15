@@ -49,7 +49,7 @@ function tryOnPrompt(item, opts) {
   return '';
 }
 
-function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onDeleteItem, onToggleWear, onSetOutfit, onShopLook, onBack, onOpenStylist, initialCollection, onCollectionOpened }) {
+function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOptions, onChangeModel, onUpdateStylingOption, onVisualize, onRemoveItem, onDeleteItem, onToggleWear, onSetOutfit, onShopLook, onBack, onOpenStylist, initialCollection, onCollectionOpened, autoTryOn, onAutoTryOnStarted }) {
   rack = rack || [];
   const [railFilter, setRailFilter]         = useState('all');
   const [removeMode, setRemoveMode]         = useState(false);  // trash mode on the rail: tap a piece to remove it
@@ -248,6 +248,13 @@ function FittingRoom({ rack, activeOutfit, modelConfig, generations, stylingOpti
     if (wearNow) { onSetOutfit(items); setGeneratedImage(gen.imageUrl); return; }
     setShowcase({ kind:'look', title: gen.label || 'Saved look', subtitle: 'Saved look · ' + formatRelTime(gen.timestamp), items, gen });
   };
+
+  // "Try together" from the rack: start the try-on straight away
+  useEffect(() => {
+    if (!autoTryOn) return;
+    if (onAutoTryOnStarted) onAutoTryOnStarted();
+    handleVisualize();
+  }, [autoTryOn]);
 
   // A collection asked for from the rack screen
   useEffect(() => {

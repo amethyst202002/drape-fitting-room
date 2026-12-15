@@ -22,6 +22,7 @@ function App() {
   const [stylingOptions, setStylingOptions] = useState({});
   const [toasts, setToasts]                = useState([]);
   const [pendingCollection, setPendingCollection] = useState(null);
+  const [autoTryOn, setAutoTryOn]          = useState(false); // "Try together" opens the fitting room and starts the try-on
   // Your own categories (Jacket, Sweater...). The shared CATEGORIES list is updated to match.
   const [customCategories, setCustomCategories] = useState(() => CATEGORIES.filter(c => c.custom).map(c => ({ value: c.value, label: c.label, base: c.base })));
 
@@ -56,11 +57,43 @@ function App() {
     }, 400);
   }, [restored, universalRack, virtualCloset, activeOutfit, stylingOptions, modelConfig, generations]);
 
-  const showToast = useCallback((message) => {
+  const showToast = useCallback((message, ms) => {
     const id = Date.now() + Math.random();
     setToasts(prev => [...prev, { id, message }]);
-    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), ms || 3000);
   }, []);
+
+  // Get to know each piece's kind and colour from its picture, one at a time, once per piece (kept with the piece)
+  const reading = useRef({ busy: false, tried: {}, stopped: false });
+  const [readTick, setReadTick] = useState(0);
+  const closetNow = useRef(virtualCloset);
+  closetNow.current = virtualCloset;
+  useEffect(() => {
+    if (!restored) return;
+    const st = reading.current;
+    if (st.busy || st.stopped) return;
+    const next = virtualCloset.concat(universalRack).find(i => !hasTraits(i) && !st.tried[i.id] && canReadPicture(i));
+    if (!next) return;
+    st.busy = true;
+    st.tried[next.id] = true;
+    readPieceTraits(next).then(out => {
+      st.busy = false;
+      if (out.stop) st.stopped = true;
+      if (out.traits) {
+        const add = (list) => list.map(i => i.id === next.id ? { ...i, traits: out.traits } : i);
+        setUniversalRack(add);
+        setVirtualCloset(add);
+        setActiveOutfit(add);
+        // A piece she just added to the rack: a gentle heads-up if she owns ones like it
+        const added = Number(String(next.id).split('-').pop());
+        if (!next.owned && added && Date.now() - added < 10 * 60 * 1000) {
+          const line = headsUpText({ ...next, traits: out.traits }, closetNow.current);
+          if (line) showToast('Heads-up: ' + line.charAt(0).toLowerCase() + line.slice(1) + '. Tap 👀 on it to see them.', 7000);
+        }
+      }
+      setReadTick(t => t + 1);
+    });
+  }, [restored, universalRack, virtualCloset, readTick, showToast]);
 
   const handleAddItem = useCallback((item) => {
     setActiveOutfit(prev => {
@@ -254,6 +287,13 @@ function App() {
     setGenerations(prev => [newGen, ...prev]);
   }, [activeOutfit]);
 
+  // From "Goes with it": wear the new piece with one of hers and start the try-on
+  const handleTryTogether = useCallback((pieces) => {
+    setActiveOutfit((pieces || []).filter(Boolean));
+    setAutoTryOn(true);
+    setCurrentScreen('fitting-room');
+  }, []);
+
   const handleShopLook = useCallback(() => {
     showToast('Opening checkout for ' + activeOutfit.length + ' items... 🛍️');
   }, [activeOutfit, showToast]);
@@ -281,6 +321,7 @@ function App() {
           onOpenFittingRoom={() => setCurrentScreen('fitting-room')}
           onOpenCollection={handleOpenCollection}
           onOpenStylist={() => setIsStylistOpen(true)}
+          onTryTogether={handleTryTogether}
         />
       )}
 
@@ -300,6 +341,8 @@ function App() {
           onSetOutfit={handleSetOutfit}
           initialCollection={pendingCollection}
           onCollectionOpened={() => setPendingCollection(null)}
+          autoTryOn={autoTryOn}
+          onAutoTryOnStarted={() => setAutoTryOn(false)}
           onShopLook={handleShopLook}
           onBack={() => setCurrentScreen('rack')}
           onOpenStylist={() => setIsStylistOpen(true)}
@@ -337,7 +380,7 @@ function App() {
       {/* Toast Notifications */}
       <div style={{ position:'fixed', top:'16px', left:'50%', transform:'translateX(-50%)', zIndex:300, display:'flex', flexDirection:'column', gap:'8px', alignItems:'center', pointerEvents:'none', width:'max-content', maxWidth:'360px' }}>
         {toasts.map(toast => (
-          <div key={toast.id} style={{ background:'var(--color-cta)', color:'var(--color-on-accent)', padding:'10px 20px', borderRadius:'var(--radius-pill)', fontSize:'0.85rem', boxShadow:'var(--shadow-md)', whiteSpace:'nowrap', animation:'slideDown 0.3s ease', fontFamily:'var(--font-body)' }}>
+          <div key={toast.id} style={{ background:'var(--color-cta)', color:'var(--color-on-accent)', padding:'10px 20px', borderRadius:'var(--radius-pill)', fontSize:'0.85rem', boxShadow:'var(--shadow-md)', whiteSpace: toast.message.length > 44 ? 'normal' : 'nowrap', textAlign:'center', lineHeight:1.4, animation:'slideDown 0.3s ease', fontFamily:'var(--font-body)' }}>
             {toast.message}
           </div>
         ))}

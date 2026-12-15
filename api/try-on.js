@@ -98,6 +98,45 @@ async function toInlineImage(src) {
   }
 }
 
+// Width and height of a PNG, JPEG, WebP or GIF from its bytes (null when unknown)
+function imageSize(b64) {
+  let b;
+  try { b = Buffer.from(b64.slice(0, 200000), 'base64'); } catch (e) { return null; }
+  if (b.length < 30) return null;
+  if (b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b.toString('ascii', 0, 3) === 'GIF') return { w: b.readUInt16LE(6), h: b.readUInt16LE(8) };
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
+    const f = b.toString('ascii', 12, 16);
+    if (f === 'VP8X') return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+    if (f === 'VP8 ') return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+    if (f === 'VP8L') { const n = b.readUInt32LE(21); return { w: (n & 0x3fff) + 1, h: ((n >> 14) & 0x3fff) + 1 }; }
+    return null;
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const marker = b[i + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+      }
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+
+// The try-on keeps the same shape as the model photo, so the figure isn't cropped or reframed differently each time
+const ASPECTS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9'];
+function aspectFor(inline) {
+  const size = inline && inline.inlineData && imageSize(inline.inlineData.data);
+  if (!size || !size.w || !size.h) return '3:4';
+  const want = Math.log(size.w / size.h);
+  let best = '3:4', gap = Infinity;
+  ASPECTS.forEach(a => { const [x, y] = a.split(':').map(Number); const d = Math.abs(Math.log(x / y) - want); if (d < gap) { gap = d; best = a; } });
+  return best;
+}
+
 // What each kind of piece is, and where it goes on the body
 const KIND = {
   top:       { kind: 'top' },
@@ -110,6 +149,10 @@ const KIND = {
   accessory: { kind: 'piece of jewellery or accessory', where: 'put it where it is normally worn (necklace at the neck, bracelet or watch at the wrist, sunglasses on the face, earrings at the ears); if a hijab covers that spot, leave it hidden' },
 };
 
+// Every try-on starts from the same photo, so looks can be compared side by side: the figure must stay identical
+const SAME_BASE = 'The result must line up exactly with image 1: same body shape, height and proportions, same pose, arms, hands and head angle, same position and size in the frame, same camera angle and distance, same crop, same background and same lighting. Only the clothes change.';
+const SAME_COLOUR = 'Copy each piece\'s colour, shade, pattern, material and shape exactly from its own photo. Keep each fabric one even colour all over, the same shade on the left and right sides, with only soft natural folds; do not darken, tint or recolour any part of it, and do not add new shadows or colour casts.';
+
 function geminiPrompt(items, isMannequin) {
   const lines = items.map((it, i) => {
     const k = KIND[it.category] || { kind: it.category || 'garment' };
@@ -118,32 +161,36 @@ function geminiPrompt(items, isMannequin) {
   });
   if (isMannequin) {
     return [
-      'Virtual try-on. Image 1 is a plain plastic shop-window mannequin with a smooth, featureless head. Dress this exact mannequin in the pieces shown in the other images.',
+      'Virtual try-on. Edit image 1: it is a plain plastic shop-window mannequin with a smooth, featureless head. Dress this exact mannequin in the pieces shown in the other images and change nothing else.',
       ...lines,
-      'Keep it a mannequin: do not add a face, skin, hair or any other human features. Keep its body shape and size, pose, stand, lighting and background exactly as in image 1.',
-      'Copy each piece\'s colour, pattern, material and shape faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab wrapped around the mannequin head, then the belt, shoes, bag and jewellery.',
+      SAME_BASE,
+      'Keep it a mannequin: do not add a face, skin, hair or any other human features.',
+      SAME_COLOUR,
+      'Layer the pieces naturally: bottoms, then tops, then outer layers, then the hijab wrapped around the mannequin head, then the belt, shoes, bag and jewellery.',
       'Show the whole mannequin from head to feet so shoes and bags are visible. If there are no shoes in the outfit, keep the feet as they are.',
       'Return one realistic, full-length product photo of the same mannequin wearing the outfit.',
     ].join('\n');
   }
   return [
-    'Virtual try-on. Image 1 is a photo of a real person. Dress this exact person in the pieces shown in the other images.',
+    'Virtual try-on. Edit image 1: it is a photo of a real person. Dress this exact person in the pieces shown in the other images and change nothing else.',
     ...lines,
-    'Keep the person\'s face, identity, skin tone, body shape and size, hair (unless a hijab covers it), pose, hands, camera angle, lighting and background exactly as in image 1. Do not slim, reshape or beautify the body.',
-    'Copy each piece\'s colour, pattern, material and shape faithfully from its photo, and layer them naturally: bottoms, then tops, then outer layers, then the hijab, then the belt, shoes, bag and jewellery.',
+    SAME_BASE,
+    'Keep the person\'s face, identity, skin tone and hair (unless a hijab covers it) exactly as in image 1. Do not slim, reshape or beautify the body.',
+    SAME_COLOUR,
+    'Layer the pieces naturally: bottoms, then tops, then outer layers, then the hijab, then the belt, shoes, bag and jewellery.',
     'Keep the look modest: do not show more skin than in the original photo unless a garment clearly requires it.',
     'Replace only what the new pieces cover (new shoes replace the old shoes, a new bag replaces any bag); keep anything else the person is wearing.',
     'Return one realistic, full-length photo of the same person wearing the outfit.',
   ].join('\n');
 }
 
-async function callGemini(key, model, parts) {
+async function callGemini(key, model, parts, aspect) {
   const r = await fetch(GEMINI + encodeURIComponent(model) + ':generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       contents: [{ role: 'user', parts }],
-      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '3:4' } },
+      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect || '3:4' } },
     }),
   });
   const data = await r.json().catch(() => ({}));
@@ -175,8 +222,8 @@ async function geminiTryOn(key, body, res) {
   const parts = [{ text: prep.prompt }, ...prep.images];
 
   const chosen = process.env.GEMINI_IMAGE_MODEL || GEMINI_DEFAULT_MODEL;
-  let { r, data } = await callGemini(key, chosen, parts);
-  if (r.status === 404 && !process.env.GEMINI_IMAGE_MODEL) ({ r, data } = await callGemini(key, GEMINI_FALLBACK_MODEL, parts));
+  let { r, data } = await callGemini(key, chosen, parts, aspectFor(prep.images[0]));
+  if (r.status === 404 && !process.env.GEMINI_IMAGE_MODEL) ({ r, data } = await callGemini(key, GEMINI_FALLBACK_MODEL, parts, aspectFor(prep.images[0])));
 
   if (!r.ok) {
     const msg = String((data && data.error && data.error.message) || ('Gemini error ' + r.status));
@@ -218,7 +265,7 @@ async function openRouterTryOn(key, body, res) {
         Authorization: 'Bearer ' + key,
         'X-Title': 'DRAPE Virtual Fitting Room',
       },
-      body: JSON.stringify({ model, prompt: prep.prompt, input_references: refs, aspect_ratio: '3:4', resolution: '1K', n: 1 }),
+      body: JSON.stringify({ model, prompt: prep.prompt, input_references: refs, aspect_ratio: aspectFor(prep.images[0]), resolution: '1K', n: 1 }),
       signal: ctrl.signal,
     });
     data = await r.json().catch(() => ({}));

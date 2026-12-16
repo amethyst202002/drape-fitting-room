@@ -269,7 +269,143 @@ function ShopDetailsFields({ value, onChange, picture }) {
   );
 }
 
-function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onUpdateItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase, onTryTogether, onClearOutfit }) {
+// ── Share to DRAPE ──────────────────────────────────────────────────────────
+// A shop page can arrive from the phone's Share menu (installed DRAPE, Android) or from the
+// "Send to DRAPE" browser button. Both open DRAPE as  /?share=1&url=...  (the phone may put the
+// link in "text" instead). The browser button also reads the picture, name and price from the
+// page itself, which helps with shops that won't let DRAPE's importer read them.
+function readSharedPage(search) {
+  let p;
+  try { p = new URLSearchParams(search || ''); } catch (e) { return null; }
+  if (!['share', 'url', 'text', 'title'].some(k => p.has(k))) return null;
+  const firstLink = (v) => { const m = String(v || '').match(/https?:\/\/[^\s<>"']+/i); return m ? m[0].replace(/[),.;!?]+$/, '') : ''; };
+  const url = firstLink(p.get('url')) || firstLink(p.get('text')) || firstLink(p.get('title'));
+  if (!url) return { url: '', missing: true };
+  const clean = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const img = firstLink(p.get('img'));
+  return {
+    url,
+    title: clean(p.get('title'), 120),
+    img: /^https:\/\//i.test(img) ? img : '',
+    price: clean(p.get('price'), 30).replace(/^[A-Z]{3}\s*$/, ''), // a currency with no amount is no price
+  };
+}
+
+// The browser button: a bookmark that sends the page you're on to this DRAPE
+function shareBookmarklet(origin) {
+  const code = "(function(){var q=function(s){var e=document.querySelector(s);return e?(e.getAttribute('content')||''):''};"
+    + "var i=q('meta[property=\"og:image\"]')||q('meta[name=\"twitter:image\"]');try{i=i?new URL(i,location.href).href:''}catch(x){i=''}"
+    + "var t=q('meta[property=\"og:title\"]')||document.title||'';"
+    + "var p=q('meta[property=\"product:price:amount\"]')||q('meta[property=\"og:price:amount\"]')||q('[itemprop=price]');"
+    + "var c=q('meta[property=\"product:price:currency\"]')||q('meta[property=\"og:price:currency\"]')||q('[itemprop=priceCurrency]');"
+    + "var u='" + origin + "/?share=1&url='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(t.slice(0,120))+'&img='+encodeURIComponent(i)+'&price='+encodeURIComponent(p?(c?c+' ':'')+p:'');"
+    + "var w=window.open(u,'drape');if(!w)location.href=u;})()";
+  return 'javascript:' + code;
+}
+
+// "Send shops to DRAPE" sheet: how to set up the phone share option and the browser button
+function ShareSetupSheet({ onClose }) {
+  const origin = window.location.origin;
+  const code = shareBookmarklet(origin);
+  const linkRef = useRef(null);
+  const [copied, setCopied] = useState(false);
+  const [installEvt, setInstallEvt] = useState(window.__drapeInstallPrompt || null);
+  const installed = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const [tab, setTab] = useState(isIOS ? 'iphone' : isAndroid ? 'android' : 'computer');
+
+  useEffect(() => {
+    // React sets href through a check that blocks javascript: links, so set it on the element itself
+    if (linkRef.current) linkRef.current.setAttribute('href', code);
+  });
+  useEffect(() => {
+    const got = () => setInstallEvt(window.__drapeInstallPrompt || null);
+    window.addEventListener('drape-install-ready', got);
+    return () => window.removeEventListener('drape-install-ready', got);
+  }, []);
+
+  const copyCode = async () => {
+    try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 2500); }
+    catch (e) { window.prompt('Copy this and paste it as the bookmark address:', code); }
+  };
+  const install = async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch (e) { /* closed */ }
+    window.__drapeInstallPrompt = null;
+    setInstallEvt(null);
+  };
+
+  const step = { fontSize:'0.82rem', lineHeight:1.5, color:'var(--color-text)', margin:'0 0 8px' };
+  const note = { fontSize:'0.74rem', lineHeight:1.45, color:'var(--color-text-muted)', margin:'4px 0 10px' };
+  const btn = { width:'100%', background:'var(--color-sage)', color:'var(--color-on-accent)', border:'none', borderRadius:'var(--radius-md)', padding:'11px', fontSize:'0.9rem', fontWeight:600, cursor:'pointer', margin:'4px 0 10px' };
+  const outline = { ...btn, background:'transparent', color:'var(--color-sage)', border:'1px solid var(--color-sage)' };
+  const tabs = [['android', 'Android phone'], ['iphone', 'iPhone'], ['computer', 'Computer']];
+
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:100, display:'flex', alignItems:'flex-end' }} onClick={onClose}>
+      <div style={{ background:'var(--color-surface)', width:'100%', maxWidth:'430px', margin:'0 auto', borderRadius:'20px 20px 0 0', padding:'24px', maxHeight:'85vh', overflowY:'auto' }} onClick={e => e.stopPropagation()}>
+        <div style={{ width:'40px', height:'4px', background:'var(--color-border)', borderRadius:'2px', margin:'0 auto 20px' }} />
+        <div style={{ fontFamily:'var(--font-display)', fontSize:'1.4rem', marginBottom:'6px' }}>Send shops to DRAPE</div>
+        <div style={note}>While you look at a piece in a shop, send the page here in one tap. DRAPE opens with it ready to add to your rack.</div>
+        <div style={{ display:'flex', gap:'6px', margin:'6px 0 14px' }} role="tablist">
+          {tabs.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+              style={{ flex:1, padding:'7px 4px', borderRadius:'var(--radius-pill)', border: tab === k ? 'none' : '1px solid var(--color-border)', background: tab === k ? 'var(--color-sage)' : 'transparent', color: tab === k ? 'var(--color-on-accent)' : 'var(--color-text)', fontSize:'0.76rem', fontWeight:600, cursor:'pointer' }}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'android' && (
+          <>
+            {installed ? (
+              <div style={{ ...step, color:'var(--color-gold)' }}>✓ DRAPE is on your home screen, so it's already in your Share menu.</div>
+            ) : installEvt ? (
+              <button style={btn} onClick={install}>📲 Add DRAPE to my home screen</button>
+            ) : (
+              <p style={step}>1. Open DRAPE in Chrome, tap the ⋮ menu, then <b>Add to Home screen</b> (or <b>Install app</b>) and pick <b>Install</b>.</p>
+            )}
+            <p style={step}>{installed || installEvt ? '1.' : '2.'} In any shop's app or website, open a piece and tap <b>Share</b>.</p>
+            <p style={step}>{installed || installEvt ? '2.' : '3.'} Pick <b>DRAPE</b> from the list. Check the picture and category, then tap <b>Add to Rack</b>.</p>
+            <div style={note}>DRAPE shows up in the Share list only after it's installed from Chrome. If it isn't there, tap <b>More</b> at the end of the list.</div>
+          </>
+        )}
+
+        {tab === 'iphone' && (
+          <>
+            <div style={note}>iPhones don't let websites join the Share menu, so you add a small "Send to DRAPE" bookmark in Safari instead.</div>
+            <button style={outline} onClick={copyCode}>{copied ? '✓ Copied' : '📋 Copy the button code'}</button>
+            <p style={step}>1. In Safari, tap the Share icon on any page and pick <b>Add Bookmark</b>. Name it <b>Send to DRAPE</b> and save.</p>
+            <p style={step}>2. Tap the 📖 bookmarks icon, then <b>Edit</b>, tap <b>Send to DRAPE</b>, clear the address and paste the code you copied. Tap <b>Done</b>.</p>
+            <p style={step}>3. On a shop's product page in Safari, tap 📖 and then <b>Send to DRAPE</b>.</p>
+            <div style={note}>This works in Safari, not inside shop apps. In a shop app, use Share, then Copy Link, and paste the link in DRAPE.</div>
+          </>
+        )}
+
+        {tab === 'computer' && (
+          <>
+            <p style={step}>1. Show your bookmarks bar: press <b>Ctrl+Shift+B</b> (⌘+Shift+B on a Mac).</p>
+            <p style={step}>2. Drag this button up onto the bookmarks bar:</p>
+            <div style={{ textAlign:'center', margin:'6px 0 12px' }}>
+              <a ref={linkRef} onClick={e => { e.preventDefault(); window.alert('Drag this button onto your bookmarks bar, then use it on a shop page.'); }}
+                style={{ display:'inline-block', padding:'9px 18px', borderRadius:'var(--radius-pill)', background:'var(--color-gold)', color:'var(--color-on-accent)', fontWeight:700, fontSize:'0.86rem', textDecoration:'none', cursor:'grab' }}>
+                ⬆ Send to DRAPE
+              </a>
+            </div>
+            <p style={step}>3. On a shop's product page, click <b>Send to DRAPE</b> on the bar. DRAPE opens in a tab with the piece ready to add.</p>
+            <div style={note}>Can't drag it? <button onClick={copyCode} style={{ background:'none', border:'none', padding:0, color:'var(--color-gold)', textDecoration:'underline', cursor:'pointer', fontSize:'inherit' }}>{copied ? 'Copied' : 'Copy the code'}</button>, then right-click the bookmarks bar, pick <b>Add page</b>, and paste it as the address.</div>
+          </>
+        )}
+        <button style={outline} onClick={onClose}>Done</button>
+      </div>
+    </div>
+  );
+}
+
+function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onUpdateItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase, onTryTogether, onClearOutfit, sharedPage }) {
   const collections = shopCollections(rack);
   const [chosenFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
@@ -281,6 +417,8 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
   const [lookingAt, setLookingAt] = useState(null);         // "Goes with it" sheet: { id, matches }
   const [importError, setImportError] = useState('');
   const [pasteHint, setPasteHint] = useState('');
+  const [showShareSetup, setShowShareSetup] = useState(false);
+  const sharedDone = useRef(false);
   const fileInputRef = useRef(null);
   const importPicRef = useRef(null);
   const pasteRef = useRef(null);
@@ -303,8 +441,10 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
 
   const domainOf = (url) => { try { return new URL(url).hostname.replace('www.',''); } catch(e) { return 'Store'; } };
 
-  const handleImport = async (urlArg) => {
+  // hint: what the browser button read from the page itself ({ title, img, price }), used where the importer falls short
+  const handleImport = async (urlArg, hint) => {
     const url = String(typeof urlArg === 'string' ? urlArg : importUrl).trim();
+    hint = hint || {};
     if (!url) return;
     setImportStep(1);
     setImportError('');
@@ -331,7 +471,14 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
       }
     } catch (e) { /* fall through to the next method */ }
 
-    // 2. Backup: microlink.io link preview
+    // 2. The page as the browser button saw it (it reads pages that block DRAPE's importer)
+    if (!item && hint.title && hint.img) {
+      item = { name: hint.title, brand: domainOf(url), price: hint.price || 'See site', imageUrl: hint.img, category: guessCategory(hint.title) };
+    }
+    if (item && !item.imageUrl && hint.img) item.imageUrl = hint.img;
+    if (item && /^see /i.test(item.price || '') && hint.price) item.price = hint.price;
+
+    // 3. Backup: microlink.io link preview
     if (!item) {
       try {
         const r = await fetch('https://api.microlink.io?url=' + encodeURIComponent(url));
@@ -348,7 +495,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
       } catch (e) { /* fall through */ }
     }
 
-    // 3. Nothing readable: keep the link so the user can still add it, and ask them for the picture
+    // 4. Nothing readable: keep the link so the user can still add it, and ask them for the picture
     if (!item) {
       item = { name: 'Product from ' + domainOf(url), brand: domainOf(url), price: 'See site', imageUrl: null, category: 'top' };
       setImportError(blocked
@@ -409,6 +556,24 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
     if (imgSrc) { e.preventDefault(); usePasted({ dataUrl: imgSrc.replace(/&amp;/g, '&') }); return; }
     if (usePasted({ text: (dt.getData('text/plain') || '').trim() })) e.preventDefault();
   };
+
+  // A shop page sent from the Share menu or the browser button: open the import sheet with it
+  useEffect(() => {
+    if (!sharedPage || sharedDone.current) return;
+    sharedDone.current = true;
+    if (!sharedPage.url) {
+      setImportUrl('');
+      setImportStep(0);
+      setShowImportModal(true);
+      setImportError('');
+      setPasteHint('That share had no link in it. Paste the product link here instead.');
+      setTimeout(() => setPasteHint(''), 6000);
+      return;
+    }
+    setImportUrl(sharedPage.url);
+    setShowImportModal(true);
+    handleImport(sharedPage.url, sharedPage);
+  }, [sharedPage]);
 
   useEffect(() => {
     const onPaste = (e) => pasteRef.current && pasteRef.current(e);
@@ -571,8 +736,12 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
         <div style={{ fontSize:'0.7rem', color: pasteHint ? 'var(--color-gold)' : 'var(--color-text-light)', textAlign:'center', marginTop:'6px' }}>
           {pasteHint || 'On a computer: copy a picture or a product link, then press Ctrl+V anywhere here'}
         </div>
+        <button style={{ ...s.outlineBtn, marginTop:'8px' }} onClick={() => setShowShareSetup(true)}>
+          📲 Send shops to DRAPE in one tap
+        </button>
         <div style={s.storeNote}>Works with Zara, ASOS, Modanisa, Net-a-Porter + 500 more</div>
       </div>
+      {showShareSetup && <ShareSetupSheet onClose={() => setShowShareSetup(false)} />}
 
       {/* Shop collections: open a shop's pieces in the rotating showcase */}
       {collections.length > 0 && onOpenCollection && (
@@ -720,6 +889,7 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
                   value={importUrl}
                   onChange={e => setImportUrl(e.target.value)}
                 />
+                {pasteHint && <div style={{ fontSize:'0.76rem', color:'var(--color-gold)', margin:'-4px 0 10px' }}>{pasteHint}</div>}
                 <button style={{ ...s.sageBtnFull, borderRadius:'var(--radius-md)' }} onClick={() => handleImport()}>
                   Import Product
                 </button>

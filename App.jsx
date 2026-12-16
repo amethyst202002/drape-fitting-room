@@ -30,11 +30,20 @@ function App() {
   const [restored, setRestored] = useState(false);
   const saveTimer = useRef(null);
   const saveWarned = useRef(false);
+  const lastSynced = useRef(0); // savedAt of the newest rack this tab has loaded or saved
+  // A shop page sent in from the phone's Share menu or the browser button (read once, then taken off the address)
+  const [sharedPage] = useState(() => readSharedPage(window.location.search));
+  useEffect(() => {
+    if (sharedPage || /[?&]share=/.test(window.location.search)) {
+      try { window.history.replaceState(null, '', window.location.pathname); } catch (e) { /* keep going */ }
+    }
+  }, [sharedPage]);
   useEffect(() => {
     let cancelled = false;
     loadSavedRack().then(saved => {
       if (cancelled) return;
       if (saved && saved.v === 1) {
+        lastSynced.current = saved.savedAt || 0;
         if (Array.isArray(saved.universalRack)) setUniversalRack(saved.universalRack);
         if (Array.isArray(saved.virtualCloset)) setVirtualCloset(saved.virtualCloset);
         // Each visit starts with nothing selected; the rack, closet, model photo and saved looks come back
@@ -51,11 +60,34 @@ function App() {
     clearTimeout(saveTimer.current);
     const data = { v: 1, savedAt: Date.now(), universalRack, virtualCloset, activeOutfit, stylingOptions, modelConfig, generations };
     saveTimer.current = setTimeout(() => {
+      lastSynced.current = data.savedAt;
       saveRackNow(data).then(ok => {
         if (!ok && !saveWarned.current) { saveWarned.current = true; showToast("This browser wouldn't let DRAPE save your rack"); }
       });
     }, 400);
   }, [restored, universalRack, virtualCloset, activeOutfit, stylingOptions, modelConfig, generations]);
+
+  // DRAPE open in two tabs (say, one opened by the browser button): when this tab comes back into view,
+  // pick up anything the other tab saved, so this tab never saves over it
+  useEffect(() => {
+    if (!restored) return;
+    const catchUp = () => {
+      if (document.visibilityState === 'hidden') return;
+      loadSavedRack().then(saved => {
+        if (!saved || saved.v !== 1 || !(saved.savedAt > lastSynced.current)) return;
+        lastSynced.current = saved.savedAt;
+        clearTimeout(saveTimer.current);
+        if (Array.isArray(saved.universalRack)) setUniversalRack(saved.universalRack);
+        if (Array.isArray(saved.virtualCloset)) setVirtualCloset(saved.virtualCloset);
+        if (saved.stylingOptions && typeof saved.stylingOptions === 'object') setStylingOptions(saved.stylingOptions);
+        if (saved.modelConfig && saved.modelConfig.imageUrl) setModelConfig(saved.modelConfig);
+        if (Array.isArray(saved.generations)) setGenerations(saved.generations);
+      });
+    };
+    document.addEventListener('visibilitychange', catchUp);
+    window.addEventListener('focus', catchUp);
+    return () => { document.removeEventListener('visibilitychange', catchUp); window.removeEventListener('focus', catchUp); };
+  }, [restored]);
 
   const showToast = useCallback((message, ms) => {
     const id = Date.now() + Math.random();
@@ -329,6 +361,7 @@ function App() {
           onOpenStylist={() => setIsStylistOpen(true)}
           onTryTogether={handleTryTogether}
           onClearOutfit={handleClearOutfit}
+          sharedPage={restored && currentScreen === 'rack' ? sharedPage : null}
         />
       )}
 

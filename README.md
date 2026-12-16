@@ -11,6 +11,7 @@ Deployed via Vercel. See the [live app](https://drape-fitting-room.vercel.app) *
 ## ✨ Features
 
 - **Universal Rack** — import from any e-commerce URL, upload from your closet, or **take/upload a screenshot** from any website
+- **Share to DRAPE** — send a shop page straight to the rack: on Android, install DRAPE to the home screen and pick it from any app's Share menu (`share_target` in `manifest.webmanifest`); on a computer or iPhone Safari, use the "Send to DRAPE" bookmark from the rack's "Send shops to DRAPE" sheet. The bookmark also sends the page's own picture, name and price, which helps with shops that block the importer. Both open `/?share=1&url=…`
 - **Fitting Room** — an arched mirror over a brass rail of your pieces: tap a piece to put it on or take it off, then Visualize. Styling toggles (tuck/untuck, open/close, hijab drape style)
 - **Showcase carousel** — pieces circle the mirror; opens for a saved look, a shop's collection (2+ pieces from one brand) or "Spin my rail". Swipe to spin, tap or drag a piece up onto the mirror to try it on
 - **AI Stylist** — contextual chat with Modest Mode filters and Hype Woman / Honest Editor personality modes

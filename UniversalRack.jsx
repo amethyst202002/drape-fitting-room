@@ -269,7 +269,7 @@ function ShopDetailsFields({ value, onChange, picture }) {
   );
 }
 
-function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onUpdateItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase, onTryTogether }) {
+function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteItem, onUpdateItem, onImportUrl, onUploadOwn, onImportScreenshot, onOpenFittingRoom, onOpenCollection, onOpenStylist, onAddCategory, onDeleteCategory, onSetCategoryBase, onTryTogether, onClearOutfit }) {
   const collections = shopCollections(rack);
   const [chosenFilter, setActiveFilter] = useState('All');
   const [showImportModal, setShowImportModal] = useState(false);
@@ -688,6 +688,11 @@ function UniversalRack({ rack, activeOutfit, onAddItem, onRemoveItem, onDeleteIt
           <ScrollRow style={s.trayRow}>
             <div style={{ fontSize:'0.82rem', color:'var(--color-text-muted)', whiteSpace:'nowrap', flexShrink:0 }}>
               {activeOutfit.length} {activeOutfit.length === 1 ? 'item' : 'items'} selected
+              {onClearOutfit && (
+                <button onClick={onClearOutfit} style={{ display:'block', marginTop:'4px', background:'transparent', border:'1px solid var(--color-border)', borderRadius:'var(--radius-pill)', color:'var(--color-text)', fontSize:'0.72rem', padding:'4px 10px', cursor:'pointer' }}>
+                  ✕ Unselect all
+                </button>
+              )}
             </div>
             {activeOutfit.map(item => (
               <img key={item.id} src={item.imageUrl} alt={item.name} style={s.trayThumb} referrerPolicy="no-referrer" />

@@ -37,7 +37,7 @@ function App() {
       if (saved && saved.v === 1) {
         if (Array.isArray(saved.universalRack)) setUniversalRack(saved.universalRack);
         if (Array.isArray(saved.virtualCloset)) setVirtualCloset(saved.virtualCloset);
-        if (Array.isArray(saved.activeOutfit)) setActiveOutfit(saved.activeOutfit);
+        // Each visit starts with nothing selected; the rack, closet, model photo and saved looks come back
         if (saved.stylingOptions && typeof saved.stylingOptions === 'object') setStylingOptions(saved.stylingOptions);
         if (saved.modelConfig && saved.modelConfig.imageUrl) setModelConfig(saved.modelConfig);
         if (Array.isArray(saved.generations)) setGenerations(saved.generations);
@@ -103,6 +103,12 @@ function App() {
       showToast(swapped ? item.name + ' swapped in for ' + swapped.name : item.name + ' added to your look!');
       return [...(swapped ? prev.filter(i => i.id !== swapped.id) : prev), item];
     });
+  }, [showToast]);
+
+  // Unselect everything (only the selection; nothing is deleted)
+  const handleClearOutfit = useCallback(() => {
+    setActiveOutfit([]);
+    showToast('Nothing selected now');
   }, [showToast]);
 
   const handleRemoveItem = useCallback((id) => {
@@ -322,6 +328,7 @@ function App() {
           onOpenCollection={handleOpenCollection}
           onOpenStylist={() => setIsStylistOpen(true)}
           onTryTogether={handleTryTogether}
+          onClearOutfit={handleClearOutfit}
         />
       )}
 

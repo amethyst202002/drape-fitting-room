@@ -681,7 +681,7 @@ function readSharedPage(search) {
   const url = firstLink(p.get('url')) || firstLink(p.get('text')) || firstLink(p.get('title'));
   if (!url) return { url: '', missing: true };
   const clean = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
-  const img = firstLink(p.get('img'));
+  const img = firstLink(p.get('img')).replace(/^http:\/\//i, 'https://'); // some shops list their picture as http
   return {
     url,
     title: clean(p.get('title'), 120),
@@ -693,7 +693,7 @@ function readSharedPage(search) {
 // The browser button: a bookmark that sends the page you're on to this DRAPE
 function shareBookmarklet(origin) {
   const code = "(function(){var q=function(s){var e=document.querySelector(s);return e?(e.getAttribute('content')||''):''};"
-    + "var i=q('meta[property=\"og:image\"]')||q('meta[name=\"twitter:image\"]');try{i=i?new URL(i,location.href).href:''}catch(x){i=''}"
+    + "var i=q('meta[property=\"og:image:secure_url\"]')||q('meta[property=\"og:image\"]')||q('meta[name=\"twitter:image\"]');try{i=i?new URL(i,location.href).href:''}catch(x){i=''}"
     + "var t=q('meta[property=\"og:title\"]')||document.title||'';"
     + "var p=q('meta[property=\"product:price:amount\"]')||q('meta[property=\"og:price:amount\"]')||q('[itemprop=price]');"
     + "var c=q('meta[property=\"product:price:currency\"]')||q('meta[property=\"og:price:currency\"]')||q('[itemprop=priceCurrency]');"
